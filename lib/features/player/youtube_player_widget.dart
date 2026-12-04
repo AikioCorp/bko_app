@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
+import 'ios_hosted_video.dart';
+import 'video_platform_bridge.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -13,6 +17,8 @@ class BkoYoutubePlayerWidget extends StatefulWidget {
   final String coverUrl;
   final String? videoUrl;
   final bool isPlaying;
+  final double playbackSpeed;
+  final bool compact;
   final Duration startPosition;
   final int videoSeekRequestId;
   final Duration? videoSeekTarget;
@@ -27,6 +33,8 @@ class BkoYoutubePlayerWidget extends StatefulWidget {
     required this.coverUrl,
     this.videoUrl,
     this.isPlaying = false,
+    this.playbackSpeed = 1,
+    this.compact = false,
     this.startPosition = Duration.zero,
     this.videoSeekRequestId = 0,
     this.videoSeekTarget,
@@ -49,6 +57,10 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
 
   VideoPlayerController? _nativeController;
   bool _isNativeInitialized = false;
+  bool _lastNativePlaying = false;
+  bool _nativeReadyToReport = false;
+  bool _nativeUpdateScheduled = false;
+  bool _nativeEndedReported = false;
 
   bool _isYouTube = false;
   bool _failed = false;
@@ -65,9 +77,10 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.detached) {
+    if (_isYouTube &&
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.detached)) {
       _pausePlayback();
     }
   }
@@ -97,6 +110,10 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
     if (ytId != null && ytId.isNotEmpty) {
       _isYouTube = true;
       _initYouTube(ytId);
+    } else if (YoutubeUrlParser.isYoutubeDomain(rawUrl)) {
+      _isYouTube = true;
+      _failed = true;
+      _errorMessage = 'Adresse YouTube invalide.';
     } else {
       _isYouTube = false;
       _initNativeVideo(rawUrl);
@@ -123,7 +140,8 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
       if (value.hasError && !_failed) {
         String msg = 'Cette vidéo ne peut pas être lue dans l’application.';
         if (value.error == YoutubeError.notEmbeddable) {
-          msg = 'L’auteur de la vidéo restreint son intégration hors de YouTube.';
+          msg =
+              'L’auteur de la vidéo restreint son intégration hors de YouTube.';
         } else if (value.error == YoutubeError.videoNotFound ||
             value.error == YoutubeError.cannotFindVideo) {
           msg = 'Cette vidéo YouTube est introuvable ou a été supprimée.';
@@ -159,7 +177,11 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
     });
   }
 
+  bool get _usesIosPlayer =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
   void _initNativeVideo(String url) {
+    if (_usesIosPlayer) return;
     final uri = Uri.tryParse(url);
     if (uri == null) {
       setState(() {
@@ -169,34 +191,53 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
       return;
     }
 
-    _nativeController = VideoPlayerController.networkUrl(uri)
-      ..initialize().then((_) {
-        if (!mounted) return;
-        setState(() {
-          _isNativeInitialized = true;
-        });
-        if (widget.startPosition > Duration.zero) {
-          _nativeController?.seekTo(widget.startPosition);
-        }
-        if (widget.isPlaying) {
-          _nativeController?.play();
-          widget.onPlayingChanged?.call(true);
-        }
-      }).catchError((err) {
-        if (!mounted) return;
-        setState(() {
-          _failed = true;
-          _errorMessage = 'Impossible de charger le fichier vidéo.';
-        });
-        widget.onPlaybackError?.call('Erreur de chargement du fichier vidéo');
+    final controller = VideoPlayerController.networkUrl(uri,
+        videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true));
+    _nativeController = controller;
+    controller.initialize().then((_) async {
+      if (!mounted || _nativeController != controller) return;
+      await controller.seekTo(widget.startPosition);
+      if (!mounted || _nativeController != controller) return;
+      await controller.setPlaybackSpeed(widget.playbackSpeed);
+      if (!mounted || _nativeController != controller) return;
+      setState(() => _isNativeInitialized = true);
+      if (widget.isPlaying) await controller.play();
+      if (!mounted || _nativeController != controller) return;
+      _nativeReadyToReport = true;
+      widget.onPlayingChanged?.call(controller.value.isPlaying);
+      _onNativePlayerUpdate();
+    }).catchError((Object err) {
+      if (!mounted || _nativeController != controller) return;
+      setState(() {
+        _failed = true;
+        _errorMessage = 'Impossible de charger le fichier vidéo.';
       });
+      widget.onPlaybackError?.call('Erreur de chargement du fichier vidéo');
+    });
 
     _nativeController?.addListener(_onNativePlayerUpdate);
   }
 
   void _onNativePlayerUpdate() {
     if (!mounted || _nativeController == null) return;
+    // play/pause can notify synchronously from didUpdateWidget. Riverpod state
+    // must be updated after that frame, using the latest controller value.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (!_nativeUpdateScheduled) {
+        _nativeUpdateScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _nativeUpdateScheduled = false;
+          _onNativePlayerUpdate();
+        });
+      }
+      return;
+    }
     final value = _nativeController!.value;
+    if (_lastNativePlaying != value.isPlaying) {
+      _lastNativePlaying = value.isPlaying;
+      VideoPlatformBridge.setPlaying(value.isPlaying);
+    }
     if (value.hasError && !_failed) {
       setState(() {
         _failed = true;
@@ -206,13 +247,17 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
       return;
     }
 
+    if (!_nativeReadyToReport) return;
+    if (value.isPlaying) _nativeEndedReported = false;
     widget.onProgressChanged?.call(value.position, value.duration);
     if (value.isPlaying != widget.isPlaying) {
       widget.onPlayingChanged?.call(value.isPlaying);
     }
     if (value.duration > Duration.zero &&
         value.position >= value.duration &&
-        !value.isPlaying) {
+        !value.isPlaying &&
+        !_nativeEndedReported) {
+      _nativeEndedReported = true;
       widget.onEnded?.call();
     }
   }
@@ -239,6 +284,9 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
       }
     }
 
+    if (oldWidget.playbackSpeed != widget.playbackSpeed) {
+      _nativeController?.setPlaybackSpeed(widget.playbackSpeed);
+    }
     if (oldWidget.isPlaying != widget.isPlaying) {
       if (_isYouTube) {
         if (widget.isPlaying) {
@@ -264,6 +312,10 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
     _ytController?.close();
     _ytController = null;
 
+    if (_nativeController != null) VideoPlatformBridge.setPlaying(false);
+    _lastNativePlaying = false;
+    _nativeReadyToReport = false;
+    _nativeEndedReported = false;
     _nativeController?.removeListener(_onNativePlayerUpdate);
     _nativeController?.dispose();
     _nativeController = null;
@@ -305,7 +357,8 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
       child: Container(
         color: BkoTheme.getBgSurfaceElevated(context),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        child: Column(
+        child: SingleChildScrollView(
+            child: Column(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -360,11 +413,13 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
                     _initializePlayer();
                   },
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 10),
                     decoration: BoxDecoration(
                       color: BkoTheme.getBgSurfaceElevated(context),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: BkoTheme.getBorderStrong(context)),
+                      border:
+                          Border.all(color: BkoTheme.getBorderStrong(context)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -387,13 +442,16 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
                 if (ytId != null && ytId.isNotEmpty)
                   BkoBounceable(
                     onTap: () async {
-                      final url = Uri.parse('https://www.youtube.com/watch?v=$ytId');
+                      final url =
+                          Uri.parse('https://www.youtube.com/watch?v=$ytId');
                       if (await canLaunchUrl(url)) {
-                        await launchUrl(url, mode: LaunchMode.externalApplication);
+                        await launchUrl(url,
+                            mode: LaunchMode.externalApplication);
                       }
                     },
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
                       decoration: BoxDecoration(
                         color: BkoTheme.goldAccent,
                         borderRadius: BorderRadius.circular(12),
@@ -419,7 +477,7 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
               ],
             ),
           ],
-        ),
+        )),
       ),
     );
   }
@@ -450,7 +508,7 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
               child: VideoPlayer(_nativeController!),
             ),
           ),
-          if (_showNativeControls)
+          if (_showNativeControls && !widget.compact)
             AnimatedOpacity(
               opacity: _showNativeControls ? 1.0 : 0.0,
               duration: const Duration(milliseconds: 200),
@@ -513,6 +571,23 @@ class _BkoYoutubePlayerWidgetState extends State<BkoYoutubePlayerWidget>
       );
     }
 
+    if (!_isYouTube &&
+        _usesIosPlayer &&
+        (widget.videoUrl?.isNotEmpty ?? false)) {
+      return IosHostedVideo(
+        key: ValueKey(widget.videoUrl),
+        url: widget.videoUrl!,
+        playing: widget.isPlaying,
+        position: widget.startPosition,
+        seekId: widget.videoSeekRequestId,
+        seekTarget: widget.videoSeekTarget,
+        speed: widget.playbackSpeed,
+        onProgress: widget.onProgressChanged,
+        onPlaying: widget.onPlayingChanged,
+        onEnded: widget.onEnded,
+        onError: widget.onPlaybackError,
+      );
+    }
     if (!_isYouTube && _nativeController != null) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(16),

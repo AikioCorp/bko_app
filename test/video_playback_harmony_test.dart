@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
+import 'package:bko_app/core/network/bko_api.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,7 +11,6 @@ import 'package:bko_app/core/utils/youtube_url_parser.dart';
 import 'package:bko_app/core/widgets/app_header_actions.dart';
 import 'package:bko_app/features/notifications/notification_providers.dart';
 import 'package:bko_app/features/player/bko_audio_handler.dart';
-import 'package:bko_app/features/shell/bko_mini_player.dart';
 import 'package:bko_app/features/shell/shell_providers.dart';
 
 class _TestUnreadNotifier extends UnreadNotificationsNotifier {
@@ -69,36 +70,48 @@ class FakeBkoAudioHandler extends Fake implements BkoAudioHandler {
 }
 
 void main() {
+  final apiStub = InterceptorsWrapper(onRequest: (request, handler) {
+    handler.resolve(
+        Response<dynamic>(requestOptions: request, data: <String, dynamic>{}));
+  });
+  setUpAll(() => BkoApi.dio.interceptors.add(apiStub));
+  tearDownAll(() => BkoApi.dio.interceptors.remove(apiStub));
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   group('YouTube URL Parsing & Normalization', () {
     test('extracts videoId from standard watch URL', () {
-      final id = YoutubeUrlParser.tryParseVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+      final id = YoutubeUrlParser.tryParseVideoId(
+          'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
       expect(id, equals('dQw4w9WgXcQ'));
     });
 
     test('extracts videoId from youtu.be short URL', () {
-      final id = YoutubeUrlParser.tryParseVideoId('https://youtu.be/dQw4w9WgXcQ?t=42');
+      final id =
+          YoutubeUrlParser.tryParseVideoId('https://youtu.be/dQw4w9WgXcQ?t=42');
       expect(id, equals('dQw4w9WgXcQ'));
     });
 
     test('extracts videoId from shorts URL', () {
-      final id = YoutubeUrlParser.tryParseVideoId('https://www.youtube.com/shorts/dQw4w9WgXcQ');
+      final id = YoutubeUrlParser.tryParseVideoId(
+          'https://www.youtube.com/shorts/dQw4w9WgXcQ');
       expect(id, equals('dQw4w9WgXcQ'));
     });
 
     test('extracts videoId from live URL', () {
-      final id = YoutubeUrlParser.tryParseVideoId('https://www.youtube.com/live/dQw4w9WgXcQ');
+      final id = YoutubeUrlParser.tryParseVideoId(
+          'https://www.youtube.com/live/dQw4w9WgXcQ');
       expect(id, equals('dQw4w9WgXcQ'));
     });
 
     test('extracts videoId from embed URL', () {
-      final id = YoutubeUrlParser.tryParseVideoId('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+      final id = YoutubeUrlParser.tryParseVideoId(
+          'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
       expect(id, equals('dQw4w9WgXcQ'));
     });
 
     test('returns null for non-YouTube video files (native MP4/MOV)', () {
-      final id = YoutubeUrlParser.tryParseVideoId('https://storage.bamakopodcast.ml/media/episodes/video.mp4');
+      final id = YoutubeUrlParser.tryParseVideoId(
+          'https://storage.bamakopodcast.ml/media/episodes/video.mp4');
       expect(id, isNull);
     });
   });
@@ -121,7 +134,9 @@ void main() {
       container.dispose();
     });
 
-    test('playEpisode in VIDEO mode starts with loading state and not playing until confirmed', () async {
+    test(
+        'playEpisode in VIDEO mode starts with loading state and not playing until confirmed',
+        () async {
       final notifier = container.read(activeEpisodeProvider.notifier);
 
       final ok = await notifier.playEpisode(
@@ -156,12 +171,14 @@ void main() {
         episodeId: 'ep-vid-1',
       );
 
-      notifier.onVideoStateChanged(isPlaying: true, status: PlaybackStatus.playing);
+      notifier.onVideoStateChanged(
+          isPlaying: true, status: PlaybackStatus.playing);
       var state = container.read(activeEpisodeProvider);
       expect(state.isPlaying, isTrue);
       expect(state.playbackStatus, equals(PlaybackStatus.playing));
 
-      notifier.onVideoStateChanged(isPlaying: false, status: PlaybackStatus.paused);
+      notifier.onVideoStateChanged(
+          isPlaying: false, status: PlaybackStatus.paused);
       state = container.read(activeEpisodeProvider);
       expect(state.isPlaying, isFalse);
       expect(state.playbackStatus, equals(PlaybackStatus.paused));
@@ -191,7 +208,8 @@ void main() {
       expect(state.progress, closeTo(0.25, 0.001));
     });
 
-    test('seek increments videoSeekRequestId and sets videoSeekTarget', () async {
+    test('seek increments videoSeekRequestId and sets videoSeekTarget',
+        () async {
       final notifier = container.read(activeEpisodeProvider.notifier);
       await notifier.playEpisode(
         title: 'Vidéo Test',
@@ -204,7 +222,8 @@ void main() {
         episodeId: 'ep-vid-1',
       );
 
-      final initialSeekId = container.read(activeEpisodeProvider).videoSeekRequestId;
+      final initialSeekId =
+          container.read(activeEpisodeProvider).videoSeekRequestId;
 
       await notifier.seek(const Duration(minutes: 3));
 
@@ -214,7 +233,8 @@ void main() {
       expect(state.currentPosition, equals(const Duration(minutes: 3)));
     });
 
-    test('switching between AUDIO and VIDEO preserves playback position', () async {
+    test('switching between AUDIO and VIDEO preserves playback position',
+        () async {
       final notifier = container.read(activeEpisodeProvider.notifier);
       await notifier.playEpisode(
         title: 'Épisode Mixte',
@@ -271,12 +291,14 @@ void main() {
   });
 
   group('Full Player Visibility Coordination', () {
-    testWidgets('AppHeaderActions is hidden when full player is open', (tester) async {
+    testWidgets('AppHeaderActions is hidden when full player is open',
+        (tester) async {
       final fakeAudio = FakeBkoAudioHandler();
       final container = ProviderContainer(
         overrides: [
           audioHandlerProvider.overrideWithValue(fakeAudio),
-          unreadNotificationsProvider.overrideWith((ref) => _TestUnreadNotifier(ref)),
+          unreadNotificationsProvider
+              .overrideWith((ref) => _TestUnreadNotifier(ref)),
         ],
       );
       addTearDown(() {

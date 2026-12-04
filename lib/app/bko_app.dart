@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme/bko_theme.dart';
 import '../core/theme/theme_provider.dart';
 import '../core/routing/app_router.dart';
+import '../features/player/video_player_host.dart';
 
 /// Global fluid scroll behavior providing authentic Apple rubber-band bounce
 /// across all scrollable views, lists, and sheets on mobile platforms.
@@ -54,7 +55,7 @@ class BkoPodcastApp extends ConsumerWidget {
             systemNavigationBarIconBrightness:
                 dark ? Brightness.light : Brightness.dark,
           ),
-          child: child ?? const SizedBox.shrink(),
+          child: VideoPlayerHost(child: child ?? const SizedBox.shrink()),
         );
       },
     );

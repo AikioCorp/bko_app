@@ -1,3 +1,4 @@
+import '../../core/utils/episode_publication_formatter.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../core/widgets/app_header_actions.dart';
 import 'package:flutter/material.dart';
@@ -378,6 +379,7 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
     final durationSec = _episode?['durationSeconds'] ?? 2400;
     final minutes = (durationSec / 60).round();
     final durationLabel = '$minutes min';
+    final publication = formatEpisodePublication(_episode ?? const {});
     final episodeId = '${_episode?['id'] ?? ''}';
 
     final downloads = ref.watch(downloadProvider);
@@ -612,32 +614,31 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
 
             const SizedBox(height: 8),
 
-            // 4. Meta Info (Duration, Date, Offline state)
-            Row(
+            // Métadonnées compactes, avec retour à la ligne si nécessaire.
+            Wrap(
+              spacing: 14,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Icon(Icons.access_time_rounded, size: 14, color: textSec),
-                const SizedBox(width: 4),
                 Text(durationLabel,
                     style: BkoTheme.fontLato(fontSize: 12, color: textSec)),
-                const SizedBox(width: 14),
-                Icon(Icons.calendar_today_rounded, size: 13, color: textSec),
-                const SizedBox(width: 4),
-                Text('Récemment publié',
-                    style: BkoTheme.fontLato(fontSize: 12, color: textSec)),
-                if (isDownloaded) ...[
-                  const SizedBox(width: 14),
-                  Icon(Icons.download_done_rounded,
-                      size: 14, color: BkoTheme.getAccent(context)),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Hors ligne',
-                    style: BkoTheme.fontLato(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: BkoTheme.getAccent(context),
-                    ),
+                if (publication.isNotEmpty)
+                  Text(publication,
+                      semanticsLabel: 'Publié : $publication',
+                      style: BkoTheme.fontLato(fontSize: 12, color: textSec)),
+                if (isDownloaded)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(IconsaxPlusLinear.document_download,
+                          size: 14, color: BkoTheme.getAccent(context)),
+                      const SizedBox(width: 4),
+                      Text('Hors ligne',
+                          style: BkoTheme.fontLato(
+                              fontSize: 12,
+                              color: BkoTheme.getAccent(context))),
+                    ],
                   ),
-                ],
               ],
             ),
 

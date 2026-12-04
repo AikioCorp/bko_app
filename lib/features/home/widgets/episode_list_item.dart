@@ -1,3 +1,4 @@
+import '../../../core/widgets/episode_publication_label.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +23,7 @@ class EpisodeListItem extends ConsumerWidget {
   final VoidCallback? onPlay;
   final bool showPodcastName;
   final String? recommendationReason;
+  final bool airy;
 
   const EpisodeListItem({
     super.key,
@@ -29,6 +31,7 @@ class EpisodeListItem extends ConsumerWidget {
     this.onPlay,
     this.showPodcastName = true,
     this.recommendationReason,
+    this.airy = false,
   });
 
   @override
@@ -43,7 +46,10 @@ class EpisodeListItem extends ConsumerWidget {
     final episodeId = '${ep['id'] ?? ''}';
     final isCurrentEpisode = ref.watch(
       activeEpisodeProvider.select(
-        (s) => s.hasActiveEpisode && s.episodeId == episodeId && episodeId.isNotEmpty,
+        (s) =>
+            s.hasActiveEpisode &&
+            s.episodeId == episodeId &&
+            episodeId.isNotEmpty,
       ),
     );
     final isPlaying = isCurrentEpisode &&
@@ -55,7 +61,8 @@ class EpisodeListItem extends ConsumerWidget {
     final podcastSlug = '${podcast?['slug'] ?? ''}';
     final episodeSlug = '${ep['slug'] ?? ''}';
     final title = '${ep['title'] ?? 'Épisode'}';
-    final coverUrl = BkoApi.extractCoverUrl(ep) ?? '${ep['cover'] ?? podcast?['cover'] ?? ''}';
+    final coverUrl = BkoApi.extractCoverUrl(ep) ??
+        '${ep['cover'] ?? podcast?['cover'] ?? ''}';
 
     final durationSec = ep['durationSeconds'] as num? ?? 0;
     final durationLabel =
@@ -73,7 +80,8 @@ class EpisodeListItem extends ConsumerWidget {
     // Progression d'écoute
     double historyProgress = 0.0;
     if (isCurrentEpisode) {
-      historyProgress = ref.watch(activeEpisodeProvider.select((s) => s.progress));
+      historyProgress =
+          ref.watch(activeEpisodeProvider.select((s) => s.progress));
     } else if (ep['viewer'] is Map && ep['viewer']['progress'] is Map) {
       final pos = ep['viewer']['progress']['positionSeconds'] as num? ?? 0;
       if (durationSec > 0) {
@@ -123,20 +131,27 @@ class EpisodeListItem extends ConsumerWidget {
     return Semantics(
       label: '$title par $podcastName, durée $durationLabel',
       child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
+        margin: EdgeInsets.only(bottom: airy ? 0 : 8),
         decoration: BoxDecoration(
-          color: bgSurface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isCurrentEpisode ? goldAccent.withValues(alpha: 0.5) : border,
-            width: 1,
-          ),
+          color: airy ? BkoTheme.getBgObsidian(context) : bgSurface,
+          borderRadius: BorderRadius.circular(airy ? 0 : 14),
+          border: airy
+              ? Border(
+                  bottom: BorderSide(color: border.withValues(alpha: 0.35)))
+              : Border.all(
+                  color: isCurrentEpisode
+                      ? goldAccent.withValues(alpha: 0.5)
+                      : border,
+                  width: 1,
+                ),
         ),
         child: Material(
           color: Colors.transparent,
           borderRadius: BorderRadius.circular(14),
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
+            onLongPress:
+                airy ? () => EpisodeActionsSheet.show(context, ep) : null,
             onTap: () {
               if (podcastSlug.isNotEmpty && episodeSlug.isNotEmpty) {
                 context.push('/podcasts/$podcastSlug/episodes/$episodeSlug');
@@ -145,7 +160,8 @@ class EpisodeListItem extends ConsumerWidget {
               }
             },
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              padding:
+                  EdgeInsets.symmetric(horizontal: airy ? 4 : 10, vertical: 12),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -154,17 +170,18 @@ class EpisodeListItem extends ConsumerWidget {
                     children: [
                       // 1. Pochette carrée nette
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(airy ? 16 : 10),
                         child: SizedBox(
-                          width: 50,
-                          height: 50,
+                          width: airy ? 56 : 50,
+                          height: airy ? 56 : 50,
                           child: coverUrl.startsWith('http')
                               ? CachedNetworkImage(
                                   imageUrl: coverUrl,
-                                  width: 50,
-                                  height: 50,
+                                  width: airy ? 56 : 50,
+                                  height: airy ? 56 : 50,
                                   fit: BoxFit.cover,
-                                  errorWidget: (_, __, ___) => _fallbackCover(context),
+                                  errorWidget: (_, __, ___) =>
+                                      _fallbackCover(context),
                                 )
                               : _fallbackCover(context),
                         ),
@@ -176,10 +193,13 @@ class EpisodeListItem extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (reason != null && reason.trim().isNotEmpty) ...[
+                            if (!airy &&
+                                reason != null &&
+                                reason.trim().isNotEmpty) ...[
                               Container(
                                 margin: const EdgeInsets.only(bottom: 3),
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 1.5),
                                 decoration: BoxDecoration(
                                   color: bgElevated,
                                   borderRadius: BorderRadius.circular(4),
@@ -199,7 +219,7 @@ class EpisodeListItem extends ConsumerWidget {
                             ],
                             Text(
                               title,
-                              maxLines: 2,
+                              maxLines: airy ? 1 : 2,
                               overflow: TextOverflow.ellipsis,
                               style: BkoTheme.fontLato(
                                 fontSize: 13,
@@ -211,7 +231,8 @@ class EpisodeListItem extends ConsumerWidget {
                             const SizedBox(height: 3),
                             Row(
                               children: [
-                                if (showPodcastName && podcastName.isNotEmpty) ...[
+                                if (showPodcastName &&
+                                    podcastName.isNotEmpty) ...[
                                   Flexible(
                                     child: Text(
                                       podcastName,
@@ -225,7 +246,9 @@ class EpisodeListItem extends ConsumerWidget {
                                     ),
                                   ),
                                   if (durationLabel.isNotEmpty) ...[
-                                    Text(' • ', style: BkoTheme.fontLato(fontSize: 10, color: textMuted)),
+                                    Text(' • ',
+                                        style: BkoTheme.fontLato(
+                                            fontSize: 10, color: textMuted)),
                                   ],
                                 ],
                                 if (durationLabel.isNotEmpty) ...[
@@ -239,7 +262,8 @@ class EpisodeListItem extends ConsumerWidget {
                                 ],
                                 if (isDownloaded) ...[
                                   const SizedBox(width: 6),
-                                  const Icon(IconsaxPlusLinear.tick_circle, size: 12, color: goldAccent),
+                                  const Icon(IconsaxPlusLinear.tick_circle,
+                                      size: 12, color: goldAccent),
                                 ] else if (isDownloading) ...[
                                   const SizedBox(width: 6),
                                   SizedBox(
@@ -254,6 +278,7 @@ class EpisodeListItem extends ConsumerWidget {
                                 ],
                               ],
                             ),
+                            EpisodePublicationLabel(episode: ep),
                           ],
                         ),
                       ),
@@ -262,41 +287,53 @@ class EpisodeListItem extends ConsumerWidget {
                       // 3. Bouton Play / Pause compact & minimaliste
                       BkoBounceable(
                         onTap: handlePlayEpisode,
-                        child: Container(
-                          width: 34,
-                          height: 34,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: isPlaying ? goldAccent : bgElevated,
-                            border: Border.all(
-                              color: isPlaying ? goldAccent : border,
-                              width: 1,
-                            ),
-                          ),
-                          child: Icon(
-                            isPlaying ? IconsaxPlusBold.pause : IconsaxPlusBold.play,
-                            color: isPlaying ? BkoTheme.onBrand : goldAccent,
-                            size: 14,
-                          ),
-                        ),
+                        child: SizedBox(
+                            width: airy ? 48 : 34,
+                            height: airy ? 48 : 34,
+                            child: Center(
+                                child: Container(
+                              width: 32,
+                              height: 32,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: isPlaying ? goldAccent : bgElevated,
+                                border: airy
+                                    ? null
+                                    : Border.all(
+                                        color: isPlaying ? goldAccent : border,
+                                        width: 1,
+                                      ),
+                              ),
+                              child: Icon(
+                                isPlaying
+                                    ? IconsaxPlusLinear.pause
+                                    : IconsaxPlusLinear.play,
+                                color: isPlaying
+                                    ? BkoTheme.onBrand
+                                    : BkoTheme.getAccent(context),
+                                size: 14,
+                              ),
+                            ))),
                       ),
 
                       // 4. Bouton menu options discret
-                      BkoBounceable(
-                        onTap: () {
-                          BkoHaptics.light();
-                          EpisodeActionsSheet.show(context, ep);
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                          child: Icon(
-                            IconsaxPlusLinear.more,
-                            size: 18,
-                            color: textSec,
+                      if (!airy)
+                        BkoBounceable(
+                          onTap: () {
+                            BkoHaptics.light();
+                            EpisodeActionsSheet.show(context, ep);
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 15),
+                            child: Icon(
+                              IconsaxPlusLinear.more,
+                              size: 18,
+                              color: textSec,
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
 
@@ -323,8 +360,8 @@ class EpisodeListItem extends ConsumerWidget {
   }
 
   Widget _fallbackCover(BuildContext context) => Container(
-        width: 50,
-        height: 50,
+        width: airy ? 56 : 50,
+        height: airy ? 56 : 50,
         color: BkoTheme.getBgSurfaceElevated(context),
         child: Center(
           child: Icon(

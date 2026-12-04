@@ -1,3 +1,4 @@
+import '../../core/widgets/episode_publication_label.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +16,7 @@ import 'widgets/hero_banner_slider.dart';
 import 'widgets/bko_app_header.dart';
 import 'widgets/bko_drawer.dart';
 import 'widgets/episode_list_item.dart';
+import 'widgets/episode_actions_sheet.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
@@ -61,18 +63,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final homeData = ref.read(homeDataProvider).homeData;
     final sections = _asList(homeData?['sections']);
     final promoSec = sections.firstWhere(
-      (s) => s is Map && (s['slug'] == 'editorial-selection' || s['sourceMode'] == 'MANUAL' || s['slug'] == 'for-you'),
+      (s) =>
+          s is Map &&
+          (s['slug'] == 'editorial-selection' ||
+              s['sourceMode'] == 'MANUAL' ||
+              s['slug'] == 'for-you'),
       orElse: () => null,
     );
     if (promoSec is Map) {
-      final secId = promoSec['id']?.toString() ?? promoSec['slug']?.toString() ?? 'editorial';
+      final secId = promoSec['id']?.toString() ??
+          promoSec['slug']?.toString() ??
+          'editorial';
       final title = promoSec['title']?.toString() ?? 'Sélection Spéciale';
-      final subtitle = promoSec['subtitle']?.toString() ?? 'Découvrez les contenus sélectionnés pour vous.';
+      final subtitle = promoSec['subtitle']?.toString() ??
+          'Découvrez les contenus sélectionnés pour vous.';
       final items = _asList(promoSec['items']);
       String? cover;
       if (items.isNotEmpty && items.first is Map) {
         final firstItem = items.first as Map;
-        cover = firstItem['podcast']?['cover'] ?? firstItem['episode']?['cover'];
+        cover =
+            firstItem['podcast']?['cover'] ?? firstItem['episode']?['cover'];
       }
       DiscoveryPromotionModal.checkAndShow(
         context: context,
@@ -81,7 +91,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         title: title,
         description: subtitle,
         buttonLabel: 'Explorer la sélection',
-        targetUrl: '/discovery/sections/$secId?title=${Uri.encodeComponent(title)}&type=${promoSec['type'] ?? 'EPISODE_ROW'}',
+        targetUrl:
+            '/discovery/sections/$secId?title=${Uri.encodeComponent(title)}&type=${promoSec['type'] ?? 'EPISODE_ROW'}',
         coverUrl: cover,
       );
     }
@@ -96,7 +107,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _onScroll() {
     if (_scrollController.hasClients &&
-        _scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 400) {
+        _scrollController.position.pixels >=
+            _scrollController.position.maxScrollExtent - 400) {
       ref.read(homeDataProvider.notifier).fetchMoreFeed();
     }
   }
@@ -109,12 +121,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return [];
   }
 
-  void _triggerPlayEpisode(Map<String, dynamic> ep, {Map<String, dynamic>? attribution, int? resumePositionSeconds}) {
+  void _triggerPlayEpisode(Map<String, dynamic> ep,
+      {Map<String, dynamic>? attribution, int? resumePositionSeconds}) {
     final title = ep['title'] ?? 'Épisode';
-    final podcastName = ep['podcast']?['name']?.toString() ?? ep['showName']?.toString() ?? '';
+    final podcastName =
+        ep['podcast']?['name']?.toString() ?? ep['showName']?.toString() ?? '';
     final durationSeconds = ep['durationSeconds'] ?? 1800;
     final duration = '${(durationSeconds / 60).round()} min';
-    final cover = BkoApi.extractCoverUrl(ep) ?? '${ep['cover'] ?? ep['podcast']?['cover'] ?? ''}';
+    final cover = BkoApi.extractCoverUrl(ep) ??
+        '${ep['cover'] ?? ep['podcast']?['cover'] ?? ''}';
     final audioUrl = BkoApi.extractAudioUrl(ep);
     final videoUrl = BkoApi.extractVideoUrl(ep);
     final episodeId = '${ep['id'] ?? ''}';
@@ -148,9 +163,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           videoUrl: videoUrl,
           hasAudio: hasAudioTrack,
           hasVideo: videoUrl != null,
-          initialPosition: (resumePositionSeconds != null && resumePositionSeconds > 0)
-              ? Duration(seconds: resumePositionSeconds)
-              : null,
+          initialPosition:
+              (resumePositionSeconds != null && resumePositionSeconds > 0)
+                  ? Duration(seconds: resumePositionSeconds)
+                  : null,
           episodeId: episodeId,
           podcastSlug: '${ep['podcast']?['slug'] ?? ''}',
           episodeSlug: '${ep['slug'] ?? ''}',
@@ -191,7 +207,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         final textPri = BkoTheme.getTextPrimary(context);
         final textSec = BkoTheme.getTextSecondary(context);
         final currentSetting = ref.read(themeSettingProvider);
-        
+
         return Container(
           margin: const EdgeInsets.only(top: 40),
           decoration: BoxDecoration(
@@ -231,11 +247,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: BkoTheme.getBgSurface(context),
-                        border: Border.all(color: BkoTheme.goldAccent, width: 1.5),
+                        border:
+                            Border.all(color: BkoTheme.goldAccent, width: 1.5),
                       ),
                       child: Center(
                         child: Text(
-                          ref.read(authProvider).user?['fullName']?.toString().substring(0, 1).toUpperCase() ?? 'A',
+                          ref
+                                  .read(authProvider)
+                                  .user?['fullName']
+                                  ?.toString()
+                                  .substring(0, 1)
+                                  .toUpperCase() ??
+                              'A',
                           style: BkoTheme.fontLato(
                             fontWeight: FontWeight.w900,
                             fontSize: 18,
@@ -250,7 +273,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            ref.read(authProvider).user?['fullName'] ?? 'Auditeur Bamako',
+                            ref.read(authProvider).user?['fullName'] ??
+                                'Auditeur Bamako',
                             style: BkoTheme.fontLato(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
@@ -259,7 +283,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            ref.read(authProvider).user?['email'] ?? 'Membre Bamako Podcast',
+                            ref.read(authProvider).user?['email'] ??
+                                'Membre Bamako Podcast',
                             style: BkoTheme.fontLato(
                               fontSize: 12,
                               color: textSec,
@@ -285,15 +310,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              _buildMenuRow(context, IconsaxPlusLinear.user, 'Mon Profil & Compte', 'Gérer vos informations personnelles', () {
+              _buildMenuRow(
+                  context,
+                  IconsaxPlusLinear.user,
+                  'Mon Profil & Compte',
+                  'Gérer vos informations personnelles', () {
                 context.pop();
                 context.go('/profile');
               }),
-              _buildMenuRow(context, IconsaxPlusLinear.microphone_2, 'Studio Créateur', 'Publier et administrer vos podcasts', () {
+              _buildMenuRow(context, IconsaxPlusLinear.microphone_2,
+                  'Studio Créateur', 'Publier et administrer vos podcasts', () {
                 context.pop();
                 context.push('/studio');
               }),
-              _buildMenuRow(context, IconsaxPlusLinear.bookmark, 'Bibliothèque & Favoris', 'Retrouver vos sauvegardes', () {
+              _buildMenuRow(context, IconsaxPlusLinear.bookmark,
+                  'Bibliothèque & Favoris', 'Retrouver vos sauvegardes', () {
                 context.pop();
                 context.go('/library');
               }),
@@ -321,9 +352,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
                 child: Row(
                   children: [
-                    Expanded(child: _buildThemeSegment(context, 'Système', AppThemeSetting.system, currentSetting)),
-                    Expanded(child: _buildThemeSegment(context, 'Clair', AppThemeSetting.light, currentSetting)),
-                    Expanded(child: _buildThemeSegment(context, 'Sombre', AppThemeSetting.dark, currentSetting)),
+                    Expanded(
+                        child: _buildThemeSegment(context, 'Système',
+                            AppThemeSetting.system, currentSetting)),
+                    Expanded(
+                        child: _buildThemeSegment(context, 'Clair',
+                            AppThemeSetting.light, currentSetting)),
+                    Expanded(
+                        child: _buildThemeSegment(context, 'Sombre',
+                            AppThemeSetting.dark, currentSetting)),
                   ],
                 ),
               ),
@@ -334,11 +371,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
                   children: [
-                    Icon(IconsaxPlusLinear.info_circle, size: 18, color: textSec),
+                    Icon(IconsaxPlusLinear.info_circle,
+                        size: 18, color: textSec),
                     const SizedBox(width: 10),
-                    Text('Aide & Support', style: BkoTheme.fontLato(fontSize: 13, fontWeight: FontWeight.w600, color: textPri)),
+                    Text('Aide & Support',
+                        style: BkoTheme.fontLato(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: textPri)),
                     const Spacer(),
-                    Icon(IconsaxPlusLinear.arrow_right_3, size: 14, color: textSec),
+                    Icon(IconsaxPlusLinear.arrow_right_3,
+                        size: 14, color: textSec),
                   ],
                 ),
               ),
@@ -353,12 +396,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         context.pop();
                         ref.read(authProvider.notifier).logout();
                       },
-                      icon: Icon(IconsaxPlusLinear.logout, size: 18, color: errColor),
-                      label: Text('Se déconnecter', style: BkoTheme.fontLato(fontSize: 13, fontWeight: FontWeight.w700, color: errColor)),
+                      icon: Icon(IconsaxPlusLinear.logout,
+                          size: 18, color: errColor),
+                      label: Text('Se déconnecter',
+                          style: BkoTheme.fontLato(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: errColor)),
                       style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
                         backgroundColor: errColor.withValues(alpha: 0.1),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
                       ),
                     );
                   },
@@ -372,7 +422,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  Widget _buildMenuRow(BuildContext context, IconData icon, String title, String subtitle, VoidCallback onTap) {
+  Widget _buildMenuRow(BuildContext context, IconData icon, String title,
+      String subtitle, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
       child: Padding(
@@ -393,20 +444,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: BkoTheme.fontLato(fontSize: 14, fontWeight: FontWeight.w700, color: BkoTheme.getTextPrimary(context))),
+                  Text(title,
+                      style: BkoTheme.fontLato(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: BkoTheme.getTextPrimary(context))),
                   const SizedBox(height: 2),
-                  Text(subtitle, style: BkoTheme.fontLato(fontSize: 11.5, color: BkoTheme.getTextSecondary(context))),
+                  Text(subtitle,
+                      style: BkoTheme.fontLato(
+                          fontSize: 11.5,
+                          color: BkoTheme.getTextSecondary(context))),
                 ],
               ),
             ),
-            Icon(IconsaxPlusLinear.arrow_right_3, color: BkoTheme.getTextSecondary(context), size: 14),
+            Icon(IconsaxPlusLinear.arrow_right_3,
+                color: BkoTheme.getTextSecondary(context), size: 14),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildThemeSegment(BuildContext context, String label, AppThemeSetting mode, AppThemeSetting current) {
+  Widget _buildThemeSegment(BuildContext context, String label,
+      AppThemeSetting mode, AppThemeSetting current) {
     final isSelected = current == mode;
     return GestureDetector(
       onTap: () {
@@ -425,7 +485,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           style: BkoTheme.fontLato(
             fontSize: 13,
             fontWeight: isSelected ? FontWeight.w900 : FontWeight.w700,
-            color: isSelected ? BkoTheme.darkBgObsidian : BkoTheme.getTextSecondary(context),
+            color: isSelected
+                ? BkoTheme.darkBgObsidian
+                : BkoTheme.getTextSecondary(context),
           ),
         ),
       ),
@@ -435,8 +497,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final bgSurf = BkoTheme.getBgSurface(context);
-    final bgElevated = BkoTheme.getBgSurfaceElevated(context);
-    final borderSub = BkoTheme.getBorderSubtle(context);
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
 
@@ -472,7 +532,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(IconsaxPlusLinear.wifi_square, size: 52, color: BkoTheme.getAccent(context)),
+                      Icon(IconsaxPlusLinear.wifi_square,
+                          size: 52, color: BkoTheme.getAccent(context)),
                       const SizedBox(height: 16),
                       Text(
                         'Impossible de charger les données',
@@ -485,7 +546,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        homeState.error ?? 'Veuillez vérifier votre connexion internet.',
+                        homeState.error ??
+                            'Veuillez vérifier votre connexion internet.',
                         textAlign: TextAlign.center,
                         style: BkoTheme.fontLato(
                           fontSize: 13,
@@ -494,13 +556,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                       const SizedBox(height: 24),
                       ElevatedButton.icon(
-                        onPressed: () => ref.read(homeDataProvider.notifier).refresh(),
+                        onPressed: () =>
+                            ref.read(homeDataProvider.notifier).refresh(),
                         icon: const Icon(IconsaxPlusLinear.refresh_2, size: 16),
                         label: const Text('Réessayer'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: BkoTheme.goldAccent,
                           foregroundColor: BkoTheme.darkBgObsidian,
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 20, vertical: 10),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
@@ -525,32 +589,75 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final List<dynamic> heroSlides = rawHeroSlides.isNotEmpty
         ? rawHeroSlides
         : [
-            if (heroEpisode != null) {'kind': 'featured', 'label': 'À la une', 'episode': heroEpisode},
-            ...latestEpisodesRaw.take(4).map((ep) => {'kind': 'latest', 'label': 'Nouveauté', 'episode': ep}),
+            if (heroEpisode != null)
+              {'kind': 'featured', 'label': 'À la une', 'episode': heroEpisode},
+            ...latestEpisodesRaw.take(4).map((ep) =>
+                {'kind': 'latest', 'label': 'Nouveauté', 'episode': ep}),
           ];
 
-    // Filter latestEpisodes based on mode (Audio/Video)
-    final latestEpisodes = latestEpisodesRaw.where((ep) {
-      if (_filterMode == 'ALL') return true;
-      final hasVideo = BkoApi.extractVideoUrl(ep as Map<String, dynamic>) != null;
-      if (_filterMode == 'VIDEO') return hasVideo;
-      if (_filterMode == 'AUDIO') return !hasVideo; // Simplification
-      return true;
-    }).toList();
-
-    final feedEpisodes = homeState.feedItems.isNotEmpty
+    final contentSections = dynamicSections
+        .whereType<Map>()
+        .map((s) => Map<String, dynamic>.from(s))
+        .where((s) =>
+            s['slug'] != 'continue-listening' && s['type'] != 'RESUME_GRID')
+        .toList();
+    final episodeSections = contentSections
+        .where((s) => !_isPodcastSection(s))
+        .where((s) => _asList(s['items']).any(_matchesEpisode))
+        .toList();
+    final showSections = contentSections.where(_isPodcastSection).toList();
+    final latestEpisodes = latestEpisodesRaw.where(_matchesEpisode).toList();
+    final serverFeed = homeState.feedItems.isNotEmpty
         ? homeState.feedItems
-        : latestEpisodes;
+        : _asList(data['feed']?['items']).isNotEmpty
+            ? _asList(data['feed']['items'])
+            : _asList(data['feedEpisodes']);
+    final filteredFeed = serverFeed.where(_matchesEpisode).toList();
+    final feedEpisodes =
+        filteredFeed.isNotEmpty ? filteredFeed : latestEpisodes;
+    final resumeSections = dynamicSections
+        .where((s) =>
+            s is Map &&
+            (s['slug'] == 'continue-listening' || s['type'] == 'RESUME_GRID'))
+        .toList();
+    final resumeCandidates = [
+      ...resumeSections.expand((s) => _asList(s['items'])),
+      ..._asList(data['continueListening']),
+      ...historyData,
+    ];
+    final resumeIds = <String>{};
+    final resumeItems = resumeCandidates.where(_matchesEpisode).where((item) {
+      final id = _episode(item)['id']?.toString();
+      return id == null || resumeIds.add(id);
+    }).toList();
+    final matchingHero = heroSlides.where(_matchesEpisode).toList();
+    final filteredHero = matchingHero.isNotEmpty
+        ? matchingHero
+        : feedEpisodes
+            .take(4)
+            .map((item) => {'episode': _episode(item)})
+            .toList();
 
     return Scaffold(
       backgroundColor: BkoTheme.getBgObsidian(context),
       drawer: const BkoDrawer(),
       body: Column(
         children: [
-          const BkoAppHeader(),
+          BkoAppHeader(
+            filters: Row(children: [
+              _buildFilterBtn('Tout', 'ALL'),
+              const SizedBox(width: 20),
+              _buildFilterBtn('Audio', 'AUDIO'),
+              const SizedBox(width: 20),
+              _buildFilterBtn('Vidéo', 'VIDEO'),
+              const SizedBox(width: 20),
+              _buildFilterBtn('Émissions', 'SHOWS'),
+            ]),
+          ),
           Expanded(
             child: NotificationListener<ScrollNotification>(
               onNotification: (notification) {
+                handleShellScrollNotification(notification, ref);
                 // Carousels and horizontal shelves must never collapse the
                 // page header, including their automatic page animations.
                 if (notification.metrics.axis != Axis.vertical ||
@@ -563,959 +670,759 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   final pixels = notification.metrics.pixels;
                   if (pixels <= 10) {
                     if (ref.read(homeHeaderCollapsedProvider)) {
-                      ref.read(homeHeaderCollapsedProvider.notifier).state = false;
+                      ref.read(homeHeaderCollapsedProvider.notifier).state =
+                          false;
                     }
-                    ref.read(shellNavVisibilityProvider.notifier).setVisible(true);
                   } else if (delta > 2.5 && pixels > 25) {
                     if (!ref.read(homeHeaderCollapsedProvider)) {
-                      ref.read(homeHeaderCollapsedProvider.notifier).state = true;
+                      ref.read(homeHeaderCollapsedProvider.notifier).state =
+                          true;
                     }
-                    ref.read(shellNavVisibilityProvider.notifier).setVisible(false);
                   } else if (delta < -2.5) {
                     if (ref.read(homeHeaderCollapsedProvider)) {
-                      ref.read(homeHeaderCollapsedProvider.notifier).state = false;
+                      ref.read(homeHeaderCollapsedProvider.notifier).state =
+                          false;
                     }
-                    ref.read(shellNavVisibilityProvider.notifier).setVisible(true);
                   }
                 } else if (notification is UserScrollNotification) {
                   if (notification.direction == ScrollDirection.forward) {
                     if (ref.read(homeHeaderCollapsedProvider)) {
-                      ref.read(homeHeaderCollapsedProvider.notifier).state = false;
+                      ref.read(homeHeaderCollapsedProvider.notifier).state =
+                          false;
                     }
-                    ref.read(shellNavVisibilityProvider.notifier).setVisible(true);
-                  } else if (notification.direction == ScrollDirection.reverse &&
+                  } else if (notification.direction ==
+                          ScrollDirection.reverse &&
                       notification.metrics.pixels > 25) {
                     if (!ref.read(homeHeaderCollapsedProvider)) {
-                      ref.read(homeHeaderCollapsedProvider.notifier).state = true;
+                      ref.read(homeHeaderCollapsedProvider.notifier).state =
+                          true;
                     }
-                    ref.read(shellNavVisibilityProvider.notifier).setVisible(false);
                   }
                 }
                 return false;
               },
               child: RefreshIndicator(
-        color: BkoTheme.goldAccent,
-        onRefresh: () async {
-          BkoHaptics.light();
-          await ref.read(homeDataProvider.notifier).refresh();
-          BkoHaptics.select();
-        },
-        child: SingleChildScrollView(
-          controller: _scrollController,
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 1. Hero Banner Slider (auto-sliding & swipeable carousel matching web HeroBanner)
-              if (heroSlides.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                HeroBannerSlider(
-                  slides: heroSlides,
-                  onPlay: (ep) => _triggerPlayEpisode(ep),
-                ),
-                const SizedBox(height: 16),
-              ],
-
-              // 2. Filtres Rapides (Barre de pills minimaliste et épurée)
-              SizedBox(
-                height: 34,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    BkoBounceable(
-                      onTap: () {
-                        BkoHaptics.light();
-                        ref.read(homeDataProvider.notifier).selectCategory('all');
-                      },
-                      child: Container(
-                        margin: const EdgeInsets.only(right: 8),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: homeState.selectedCategory == 'all'
-                              ? BkoTheme.getActivePillBg(context)
-                              : bgSurf,
-                          borderRadius: BorderRadius.circular(17),
-                          border: Border.all(
-                            color: homeState.selectedCategory == 'all'
-                                ? BkoTheme.getActivePillBg(context)
-                                : borderSub,
-                            width: 1,
-                          ),
-                        ),
-                        child: Text(
-                          'Tout explorer',
-                          style: BkoTheme.fontLato(
-                            fontSize: 12,
-                            fontWeight: homeState.selectedCategory == 'all' ? FontWeight.w800 : FontWeight.w600,
-                            color: homeState.selectedCategory == 'all'
-                                ? BkoTheme.getActivePillText(context)
-                                : textPri,
-                          ),
-                        ),
-                      ),
-                    ),
-                    ...categories.map((cat) {
-                      final catSlug = (cat['slug'] ?? cat['id'] ?? cat['name'])?.toString() ?? '';
-                      final isActive = homeState.selectedCategory == catSlug ||
-                          homeState.selectedCategory == cat['id']?.toString() ||
-                          homeState.selectedCategory == cat['slug']?.toString();
-                      return BkoBounceable(
-                        onTap: () {
-                          BkoHaptics.light();
-                          ref.read(homeDataProvider.notifier).selectCategory(catSlug);
-                        },
-                        child: Container(
-                          margin: const EdgeInsets.only(right: 8),
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: isActive ? BkoTheme.getActivePillBg(context) : bgSurf,
-                            borderRadius: BorderRadius.circular(17),
-                            border: Border.all(
-                              color: isActive ? BkoTheme.getActivePillBg(context) : borderSub,
-                              width: 1,
-                            ),
-                          ),
-                          child: Text(
-                            '${cat['name']}',
-                            style: BkoTheme.fontLato(
-                              fontSize: 12,
-                              fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
-                              color: isActive ? BkoTheme.getActivePillText(context) : textPri,
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 32),
-
-              // 3. Sections Personnalisées du Moteur (avec fallback si sections vide)
-              if (dynamicSections.isNotEmpty) ...[
-                ...dynamicSections.map((sec) {
-                  final secSlug = sec['slug']?.toString() ?? '';
-                  final secType = sec['type']?.toString() ?? '';
-                  final secTitle = sec['title']?.toString() ?? '';
-                  final secSubtitle = sec['subtitle']?.toString();
-                  final items = _asList(sec['items']);
-
-                  if (items.isEmpty) return const SizedBox.shrink();
-
-                  // A. Continuer l'écoute (Reprendre)
-                  if (secSlug == 'continue-listening' || secType == 'RESUME_GRID') {
-                    final destination = _sectionDedicatedDestination(sec, 'EPISODE_ROW');
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: BkoBounceable(
-                                  onTap: () {
-                                    BkoHaptics.light();
-                                    context.push(destination);
-                                  },
-                                  child: Row(
-                                    children: [
-                                      Icon(IconsaxPlusBold.play, color: BkoTheme.getAccent(context), size: 16),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          secTitle.isNotEmpty ? secTitle : 'Reprendre l\'écoute',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: BkoTheme.fontLato(fontSize: 18, fontWeight: FontWeight.w800, color: textPri),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Icon(IconsaxPlusLinear.arrow_right_3, size: 14, color: textSec),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              _buildDiscoverMoreButton(destination),
-                            ],
-                          ),
-                        ),
-                        if (secSubtitle != null && secSubtitle.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: Text(secSubtitle, style: BkoTheme.fontLato(fontSize: 12, color: textSec)),
-                          ),
-                        ],
-                        const SizedBox(height: 14),
+                color: BkoTheme.goldAccent,
+                onRefresh: () async {
+                  BkoHaptics.light();
+                  await ref.read(homeDataProvider.notifier).refresh();
+                  BkoHaptics.select();
+                },
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 8),
+                      if (categories.isNotEmpty) ...[
+                        const SizedBox(height: 8),
                         SizedBox(
-                          height: 110,
-                          child: ListView.builder(
+                          height: 48,
+                          child: ListView(
                             scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            itemCount: items.length > 6 ? 6 : items.length,
-                            itemBuilder: (context, index) {
-                              final item = items[index];
-                              final ep = item['episode'] is Map ? Map<String, dynamic>.from(item['episode']) : <String, dynamic>{};
-                              final pos = (item['positionSeconds'] as num?)?.toInt() ?? 0;
-                              final dur = (ep['durationSeconds'] as num?)?.toInt() ?? 1800;
-                              final percent = (dur > 0 ? (pos / dur) : 0.0).clamp(0.0, 1.0);
-                              final cover = ep['cover'] ?? ep['podcast']?['cover'] ?? '';
-
-                              return BkoBounceable(
-                                onTap: () => _triggerPlayEpisode(
-                                  ep,
-                                  attribution: item['attribution'] is Map ? Map<String, dynamic>.from(item['attribution']) : null,
-                                  resumePositionSeconds: pos,
-                                ),
-                                child: Container(
-                                  width: 260,
-                                  margin: const EdgeInsets.only(right: 12),
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: bgSurf,
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(color: borderSub),
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      Row(
-                                        children: [
-                                          ClipRRect(
-                                            borderRadius: BorderRadius.circular(8),
-                                            child: CachedNetworkImage(
-                                              imageUrl: cover,
-                                              width: 44,
-                                              height: 44,
-                                              fit: BoxFit.cover,
-                                              errorWidget: (context, url, error) => Container(
-                                                width: 44,
-                                                height: 44,
-                                                color: bgElevated,
-                                                child: Center(
-                                                  child: Icon(IconsaxPlusLinear.microphone_2, color: BkoTheme.getAccent(context), size: 18),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              mainAxisAlignment: MainAxisAlignment.center,
-                                              children: [
-                                                Text(ep['title'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis,
-                                                    style: BkoTheme.fontLato(fontSize: 13, fontWeight: FontWeight.w700, color: textPri)),
-                                                const SizedBox(height: 3),
-                                                Text(ep['podcast']?['name'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis,
-                                                    style: BkoTheme.fontLato(fontSize: 11, color: textSec)),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const Spacer(),
-                                      LinearProgressIndicator(
-                                        value: percent,
-                                        backgroundColor: bgElevated,
-                                        color: BkoTheme.goldAccent,
-                                        minHeight: 2.5,
-                                        borderRadius: BorderRadius.circular(2),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 32),
-                      ],
-                    );
-                  }
-
-                  // B. Épisodes recommandés (EPISODE_ROW ou items d'épisodes)
-                  if (secType == 'EPISODE_ROW' || (items.isNotEmpty && items.first['targetType'] == 'EPISODE')) {
-                    final destination = _sectionDedicatedDestination(sec, 'EPISODE_ROW');
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
                             children: [
-                              Expanded(
-                                child: BkoBounceable(
-                                  onTap: () {
-                                    BkoHaptics.light();
-                                    context.push(destination);
-                                  },
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(secTitle,
-                                                style: BkoTheme.fontLato(fontSize: 18, fontWeight: FontWeight.w800, color: textPri)),
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Icon(IconsaxPlusLinear.arrow_right_3, size: 14, color: textSec),
-                                        ],
-                                      ),
-                                      if (secSubtitle != null && secSubtitle.isNotEmpty) ...[
-                                        const SizedBox(height: 4),
-                                        Text(secSubtitle, style: BkoTheme.fontLato(fontSize: 12, color: textSec)),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              _buildDiscoverMoreButton(destination),
+                              _categoryChip('Tous les thèmes', 'all',
+                                  homeState.selectedCategory == 'all'),
+                              ...categories.map((cat) {
+                                final slug =
+                                    (cat['slug'] ?? cat['id'] ?? cat['name'])
+                                        .toString();
+                                return _categoryChip(
+                                    '${cat['name']}',
+                                    slug,
+                                    homeState.selectedCategory == slug ||
+                                        homeState.selectedCategory ==
+                                            cat['id']?.toString());
+                              }),
                             ],
                           ),
                         ),
-                        if (secSlug == 'for-you') ...[
-                          const SizedBox(height: 12),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: Row(
-                              children: [
-                                _buildFilterBtn('Tous', 'ALL'),
-                                const SizedBox(width: 8),
-                                _buildFilterBtn('Audio', 'AUDIO'),
-                                const SizedBox(width: 8),
-                                _buildFilterBtn('Vidéo', 'VIDEO'),
-                              ],
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 16),
+                      ],
+                      const SizedBox(height: 12),
+                      if (resumeItems.isNotEmpty && _filterMode != 'SHOWS')
+                        _buildResumeGrid(
+                            resumeItems,
+                            resumeSections.isEmpty
+                                ? null
+                                : _sectionDedicatedDestination(
+                                    resumeSections.first, 'EPISODE_ROW')),
+                      if (filteredHero.isNotEmpty &&
+                          _filterMode != 'SHOWS') ...[
+                        _sectionHeading('Pour toi', null),
+                        const SizedBox(height: 8),
+                        HeroBannerSlider(
+                            slides: filteredHero,
+                            onPlay: (ep) => _triggerPlayEpisode(ep)),
+                        const SizedBox(height: 20),
+                      ],
+                      if (_filterMode != 'SHOWS') ...[
+                        if (latestEpisodes.isNotEmpty &&
+                            !episodeSections.any((s) =>
+                                s['title'] == 'Nouveaux épisodes' ||
+                                s['slug'] == 'latest-episodes'))
+                          _buildShelf({
+                            'title': 'Nouveaux épisodes',
+                            'type': 'EPISODE_ROW',
+                            'items': latestEpisodes,
+                          }),
+                        ...episodeSections.map(_buildShelf),
+                      ],
+                      if (_filterMode == 'SHOWS' && showSections.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 20, vertical: 24),
+                          child: Text('Découvrez toutes les émissions.',
+                              style: BkoTheme.fontLato(color: textSec)),
+                        ),
+                      if (_filterMode == 'SHOWS')
+                        Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            child: _buildDiscoverMoreButton(
+                                '/explore?view=podcasts')),
+
+                      // 6. Flux continu d'épisodes (Défilement infini & Recommandations)
+                      if (feedEpisodes.isNotEmpty &&
+                          _filterMode != 'SHOWS') ...[
+                        const SizedBox(height: 24),
+                        _sectionHeading(
+                            'Derniers épisodes',
+                            homeState.selectedCategory == 'all'
+                                ? '/explore?view=episodes'
+                                : '/explore?view=episodes&category=${homeState.selectedCategory}'),
+                        const SizedBox(height: 12),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           child: Column(
-                            children: items.take(8).map((item) {
-                              final ep = item['episode'] is Map ? Map<String, dynamic>.from(item['episode']) : <String, dynamic>{};
-                              if (ep.isEmpty) return const SizedBox.shrink();
-
-                              if (secSlug == 'for-you') {
-                                if (_filterMode == 'VIDEO' && BkoApi.extractVideoUrl(ep) == null) {
-                                  return const SizedBox.shrink();
-                                }
-                                if (_filterMode == 'AUDIO' && BkoApi.extractVideoUrl(ep) != null) {
-                                  return const SizedBox.shrink();
-                                }
+                            children: feedEpisodes.map((item) {
+                              final epData =
+                                  (item is Map && item['episode'] is Map)
+                                      ? Map<String, dynamic>.from(
+                                          item['episode'] as Map)
+                                      : (item is Map
+                                          ? Map<String, dynamic>.from(item)
+                                          : <String, dynamic>{});
+                              if (epData.isEmpty) {
+                                return const SizedBox.shrink();
                               }
 
-                              final attribution = item['attribution'] is Map ? Map<String, dynamic>.from(item['attribution']) : null;
-                              final batchId = attribution?['batchId']?.toString();
+                              final reason = item is Map
+                                  ? item['reason']?.toString()
+                                  : null;
+                              final attribution =
+                                  (item is Map && item['attribution'] is Map)
+                                      ? Map<String, dynamic>.from(
+                                          item['attribution'] as Map)
+                                      : null;
 
-                              final epCard = EpisodeListItem(
-                                episode: ep,
-                                recommendationReason: item['reason']?.toString(),
-                                onPlay: () => _triggerPlayEpisode(
-                                  ep,
-                                  attribution: attribution,
-                                ),
+                              return EpisodeListItem(
+                                airy: true,
+                                episode: epData,
+                                recommendationReason: reason,
+                                onPlay: () => _triggerPlayEpisode(epData,
+                                    attribution: attribution),
                               );
-
-                              if (batchId != null) {
-                                return TrackedVisibilityCard(
-                                  batchId: batchId,
-                                  sectionId: sec['id']?.toString() ?? '',
-                                  sectionSlug: sec['slug']?.toString() ?? '',
-                                  targetType: 'EPISODE',
-                                  targetId: ep['id']?.toString() ?? '',
-                                  position: (item['position'] as num?)?.toInt() ?? 0,
-                                  reason: item['reason']?.toString(),
-                                  token: ref.read(authProvider).token,
-                                  child: epCard,
-                                );
-                              }
-
-                              return epCard;
                             }).toList(),
                           ),
                         ),
-                        const SizedBox(height: 24),
                       ],
-                    );
-                  }
 
-                  // C. Émissions recommandées (PODCAST_ROW ou items de podcasts)
-                  final destination = _sectionDedicatedDestination(sec, 'PODCAST_ROW');
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: BkoBounceable(
-                                onTap: () {
-                                  BkoHaptics.light();
-                                  context.push(destination);
-                                },
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(secTitle, style: BkoTheme.fontLato(fontSize: 18, fontWeight: FontWeight.w800, color: textPri)),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Icon(IconsaxPlusLinear.arrow_right_3, size: 14, color: textSec),
-                                      ],
-                                    ),
-                                    if (secSubtitle != null && secSubtitle.isNotEmpty) ...[
-                                      const SizedBox(height: 4),
-                                      Text(secSubtitle, style: BkoTheme.fontLato(fontSize: 12, color: textSec)),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            _buildDiscoverMoreButton(destination),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        height: 220,
-                        child: ListView.builder(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          itemCount: items.length,
-                          itemBuilder: (context, index) {
-                            final item = items[index];
-                            final p = item['podcast'] is Map ? Map<String, dynamic>.from(item['podcast']) : <String, dynamic>{};
-                            if (p.isEmpty) return const SizedBox.shrink();
-                            final pSlug = p['slug'] ?? '';
-                            final reason = item['reason']?.toString();
+                      // Une seule rangée d'émissions sur l'accueil général.
+                      if (_filterMode == 'ALL' || _filterMode == 'SHOWS')
+                        ...(_filterMode == 'SHOWS'
+                                ? showSections
+                                : showSections.take(1))
+                            .map(_buildShelf),
 
-                            final attribution = item['attribution'] is Map ? Map<String, dynamic>.from(item['attribution']) : null;
-                            final batchId = attribution?['batchId']?.toString();
-
-                            final podCard = BkoBounceable(
-                              onTap: () {
-                                BkoHaptics.light();
-                                if (attribution != null) {
-                                  BkoTelemetryService().trackInteraction(
-                                    batchId: batchId ?? '',
-                                    sectionId: sec['id']?.toString() ?? '',
-                                    sectionSlug: sec['slug']?.toString() ?? '',
-                                    targetType: 'PODCAST',
-                                    targetId: p['id']?.toString() ?? '',
-                                    action: 'CLICK',
-                                    token: ref.read(authProvider).token,
-                                  );
-                                }
-                                context.push('/podcasts/$pSlug');
-                              },
-                              child: Container(
-                                width: 140,
-                                margin: const EdgeInsets.only(right: 12),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(14),
-                                      child: AspectRatio(
-                                        aspectRatio: 1,
-                                        child: CachedNetworkImage(
-                                          imageUrl: p['cover'] ?? '',
-                                          fit: BoxFit.cover,
-                                          errorWidget: (context, url, error) => Container(
-                                            color: bgElevated,
-                                            child: Center(
-                                              child: Icon(IconsaxPlusLinear.microphone_2, color: BkoTheme.getAccent(context), size: 28),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    if (reason != null && reason.isNotEmpty) ...[
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: bgElevated,
-                                          borderRadius: BorderRadius.circular(4),
-                                          border: Border.all(color: borderSub),
-                                        ),
-                                        child: Text(
-                                          reason,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: BkoTheme.fontLato(fontSize: 10, fontWeight: FontWeight.w700, color: BkoTheme.getAccent(context)),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                    ],
-                                    Text(p['name'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis,
-                                        style: BkoTheme.fontLato(fontSize: 13, fontWeight: FontWeight.w800, color: textPri)),
-                                    const SizedBox(height: 2),
-                                    Builder(
-                                      builder: (context) {
-                                        final authorCandidate = p['author']?['name'] ??
-                                            p['author']?['fullName'] ??
-                                            p['organization']?['name'];
-                                        final authorStr = (authorCandidate != null &&
-                                                authorCandidate.toString().trim().isNotEmpty &&
-                                                authorCandidate.toString().trim().toLowerCase() != 'bamako podcast')
-                                            ? authorCandidate.toString().trim()
-                                            : null;
-                                        final lang = p['primaryLanguage']?['name']?.toString();
-                                        final count = p['_count']?['episodes'] ?? p['episodesCount'];
-                                        final countStr = (count != null && count is num && count > 0)
-                                            ? '$count ${count == 1 ? 'épisode' : 'épisodes'}'
-                                            : null;
-                                        final subtitleParts = [
-                                          if (authorStr != null) authorStr,
-                                          if (lang != null && lang.isNotEmpty) lang,
-                                          if (authorStr == null && lang == null && countStr != null) countStr,
-                                        ];
-                                        final subtitle = subtitleParts.isNotEmpty
-                                            ? subtitleParts.take(2).join(' • ')
-                                            : '';
-                                        if (subtitle.isEmpty) return const SizedBox.shrink();
-                                        return Text(
-                                          subtitle,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: BkoTheme.fontLato(fontSize: 11, color: textSec),
-                                        );
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-
-                            if (batchId != null) {
-                              return TrackedVisibilityCard(
-                                batchId: batchId,
-                                sectionId: sec['id']?.toString() ?? '',
-                                sectionSlug: sec['slug']?.toString() ?? '',
-                                targetType: 'PODCAST',
-                                targetId: p['id']?.toString() ?? '',
-                                position: (item['position'] as num?)?.toInt() ?? index,
-                                reason: reason,
-                                token: ref.read(authProvider).token,
-                                child: podCard,
-                              );
-                            }
-
-                            return podCard;
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                    ],
-                  );
-                }),
-              ] else ...[
-                // Fallback hérité : Historique de lecture
-                if (historyData.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Row(
-                      children: [
-                        Icon(IconsaxPlusBold.play, color: BkoTheme.getAccent(context), size: 16),
-                        const SizedBox(width: 8),
-                        Text('Historique de lecture', style: BkoTheme.fontLato(fontSize: 18, fontWeight: FontWeight.w800, color: textPri)),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    height: 110,
-                    child: ListView.builder(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: historyData.length > 4 ? 4 : historyData.length,
-                      itemBuilder: (context, index) {
-                        final item = historyData[index];
-                        final ep = item['episode'] ?? {};
-                        final pos = item['positionSeconds'] ?? 0;
-                        final dur = ep['durationSeconds'] ?? 1800;
-                        final percent = (dur > 0 ? (pos / dur) : 0.0).clamp(0.0, 1.0);
-                        final cover = ep['cover'] ?? ep['podcast']?['cover'] ?? '';
-
-                        return BkoBounceable(
-                          onTap: () {
-                            BkoHaptics.light();
-                            _triggerPlayEpisode(ep);
-                          },
-                          child: Container(
-                            width: 280,
-                            margin: const EdgeInsets.only(right: 12),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: bgSurf,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: borderSub),
-                            ),
+                      // Message si catégorie vide
+                      if (!homeState.isLoading &&
+                          feedEpisodes.isEmpty &&
+                          homeState.selectedCategory != 'all') ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 32),
+                          child: Center(
                             child: Column(
                               children: [
-                                Row(
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: CachedNetworkImage(
-                                        imageUrl: cover,
-                                        width: 48,
-                                        height: 48,
-                                        fit: BoxFit.cover,
-                                        errorWidget: (context, url, error) => Container(
-                                          color: bgElevated,
-                                          child: Center(
-                                            child: Icon(IconsaxPlusLinear.play, color: BkoTheme.getAccent(context), size: 20),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          Text(ep['title'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: BkoTheme.fontLato(fontSize: 13, fontWeight: FontWeight.w800, color: textPri)),
-                                          const SizedBox(height: 4),
-                                          Text(ep['podcast']?['name'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: BkoTheme.fontLato(fontSize: 11, color: textSec)),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
+                                Icon(IconsaxPlusLinear.search_status,
+                                    color: textSec, size: 36),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Aucun épisode disponible pour la thématique "${homeState.selectedCategory}".',
+                                  textAlign: TextAlign.center,
+                                  style: BkoTheme.fontLato(
+                                      fontSize: 13,
+                                      color: textSec,
+                                      fontWeight: FontWeight.w600),
                                 ),
-                                const Spacer(),
-                                LinearProgressIndicator(
-                                  value: percent,
-                                  backgroundColor: BkoTheme.getBgObsidian(context),
-                                  color: BkoTheme.goldAccent,
-                                  minHeight: 4,
-                                  borderRadius: BorderRadius.circular(2),
+                                const SizedBox(height: 16),
+                                BkoBounceable(
+                                  onTap: () {
+                                    BkoHaptics.light();
+                                    ref
+                                        .read(homeDataProvider.notifier)
+                                        .selectCategory('all');
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 18, vertical: 9),
+                                    decoration: BoxDecoration(
+                                      color: BkoTheme.goldAccent,
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: Text(
+                                      'Tout explorer',
+                                      style: BkoTheme.fontLato(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: BkoTheme.darkBgObsidian),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
                           ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-                ],
-
-                // Fallback hérité : Fraîchement publiés
-                if (latestEpisodesRaw.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text('Fraîchement publiés', style: BkoTheme.fontLato(fontSize: 18, fontWeight: FontWeight.w800, color: textPri)),
+                        ),
                       ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Row(
-                      children: [
-                        _buildFilterBtn('Tous', 'ALL'),
-                        const SizedBox(width: 8),
-                        _buildFilterBtn('Audio', 'AUDIO'),
-                        const SizedBox(width: 8),
-                        _buildFilterBtn('Vidéo', 'VIDEO'),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Column(
-                      children: latestEpisodes.take(6).map((ep) {
-                        return EpisodeListItem(
-                          episode: Map<String, dynamic>.from(ep),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                ],
-              ],
 
-              // 6. Flux continu d'épisodes (Défilement infini & Recommandations)
-              if (feedEpisodes.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              homeState.selectedCategory == 'all'
-                                  ? 'Flux continu d\'épisodes'
-                                  : 'Flux : ${homeState.selectedCategory}',
+                      // Indicateur d'erreur avec bouton Réessayer
+                      if (homeState.feedError != null) ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 20, horizontal: 16),
+                          child: Center(
+                            child: Column(
+                              children: [
+                                Text(
+                                  homeState.feedError!,
+                                  style: BkoTheme.fontLato(
+                                      fontSize: 12,
+                                      color:
+                                          Theme.of(context).colorScheme.error,
+                                      fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: 10),
+                                BkoBounceable(
+                                  onTap: () => ref
+                                      .read(homeDataProvider.notifier)
+                                      .fetchMoreFeed(),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 16, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                          color: BkoTheme.goldAccent),
+                                    ),
+                                    child: Text(
+                                      'Réessayer',
+                                      style: BkoTheme.fontLato(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: BkoTheme.getAccent(context)),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+
+                      // Indicateur de chargement ou fin de flux
+                      if (homeState.isLoadingMore) ...[
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 20),
+                          child: Center(
+                            child: EqualizerLoader(
+                              bars: 4,
+                              size: 22,
+                              color: BkoTheme.goldAccent,
+                            ),
+                          ),
+                        ),
+                      ] else if (!homeState.hasMore &&
+                          feedEpisodes.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 20),
+                          child: Center(
+                            child: Text(
+                              'Vous êtes à jour dans le catalogue.',
                               style: BkoTheme.fontLato(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                color: textPri,
+                                  fontSize: 11.5, color: textSec),
+                            ),
+                          ),
+                        ),
+                      ],
+
+                      const SizedBox(height: 24),
+
+                      // 7. Footer CTA Studio Minimaliste & Élégant
+                      Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 16),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 16),
+                        decoration: BoxDecoration(
+                          color: bgSurf,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: BkoTheme.getBgSurfaceElevated(context),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Center(
+                                child: Icon(IconsaxPlusLinear.microphone_2,
+                                    color: BkoTheme.getAccent(context),
+                                    size: 20),
                               ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Recommandations & nouveautés',
-                              style: BkoTheme.fontLato(
-                                fontSize: 11.5,
-                                color: textSec,
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Vous animez un podcast ?',
+                                    style: BkoTheme.fontLato(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: textPri),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Rejoignez Bamako Podcast Studio.',
+                                    style: BkoTheme.fontLato(
+                                        fontSize: 11.5, color: textSec),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            BkoBounceable(
+                              onTap: () {
+                                BkoHaptics.light();
+                                context.push('/studio');
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: BkoTheme.goldAccent,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  'Studio',
+                                  style: BkoTheme.fontLato(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: BkoTheme.darkBgObsidian),
+                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      _buildDiscoverMoreButton(
-                        homeState.selectedCategory == 'all'
-                            ? '/explore?view=episodes'
-                            : '/explore?view=episodes&category=${homeState.selectedCategory}',
-                      ),
+
+                      const SizedBox(height: 120),
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Column(
-                    children: feedEpisodes.map((item) {
-                      final epData = (item is Map && item['episode'] is Map)
-                          ? Map<String, dynamic>.from(item['episode'] as Map)
-                          : (item is Map ? Map<String, dynamic>.from(item) : <String, dynamic>{});
-                      if (epData.isEmpty) return const SizedBox.shrink();
-
-                      final reason = item is Map ? item['reason']?.toString() : null;
-                      final attribution = (item is Map && item['attribution'] is Map)
-                          ? Map<String, dynamic>.from(item['attribution'] as Map)
-                          : null;
-
-                      return EpisodeListItem(
-                        episode: epData,
-                        recommendationReason: reason,
-                        onPlay: () => _triggerPlayEpisode(epData, attribution: attribution),
-                      );
-                    }).toList(),
-                  ),
-                ),
-              ],
-
-              // Message si catégorie vide
-              if (!homeState.isLoading && feedEpisodes.isEmpty && homeState.selectedCategory != 'all') ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
-                  child: Center(
-                    child: Column(
-                      children: [
-                        Icon(IconsaxPlusLinear.search_status, color: textSec, size: 36),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Aucun épisode disponible pour la thématique "${homeState.selectedCategory}".',
-                          textAlign: TextAlign.center,
-                          style: BkoTheme.fontLato(fontSize: 13, color: textSec, fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 16),
-                        BkoBounceable(
-                          onTap: () {
-                            BkoHaptics.light();
-                            ref.read(homeDataProvider.notifier).selectCategory('all');
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-                            decoration: BoxDecoration(
-                              color: BkoTheme.goldAccent,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Text(
-                              'Tout explorer',
-                              style: BkoTheme.fontLato(fontSize: 12, fontWeight: FontWeight.w800, color: BkoTheme.darkBgObsidian),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-
-              // Indicateur d'erreur avec bouton Réessayer
-              if (homeState.feedError != null) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-                  child: Center(
-                    child: Column(
-                      children: [
-                        Text(
-                          homeState.feedError!,
-                          style: BkoTheme.fontLato(fontSize: 12, color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 10),
-                        BkoBounceable(
-                          onTap: () => ref.read(homeDataProvider.notifier).fetchMoreFeed(),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: BkoTheme.goldAccent),
-                            ),
-                            child: Text(
-                              'Réessayer',
-                              style: BkoTheme.fontLato(fontSize: 12, fontWeight: FontWeight.w800, color: BkoTheme.getAccent(context)),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-
-              // Indicateur de chargement ou fin de flux
-              if (homeState.isLoadingMore) ...[
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Center(
-                    child: EqualizerLoader(
-                      bars: 4,
-                      size: 22,
-                      color: BkoTheme.goldAccent,
-                    ),
-                  ),
-                ),
-              ] else if (!homeState.hasMore && feedEpisodes.isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: Center(
-                    child: Text(
-                      'Vous êtes à jour dans le catalogue.',
-                      style: BkoTheme.fontLato(fontSize: 11.5, color: textSec),
-                    ),
-                  ),
-                ),
-              ],
-
-              const SizedBox(height: 24),
-
-              // 7. Footer CTA Studio Minimaliste & Élégant
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 16),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                decoration: BoxDecoration(
-                  color: bgSurf,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: borderSub),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: BkoTheme.getBgSurfaceElevated(context),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: borderSub),
-                      ),
-                      child: Center(
-                        child: Icon(IconsaxPlusLinear.microphone_2, color: BkoTheme.getAccent(context), size: 20),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Vous animez un podcast ?',
-                            style: BkoTheme.fontLato(fontSize: 14, fontWeight: FontWeight.w800, color: textPri),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Rejoignez Bamako Podcast Studio.',
-                            style: BkoTheme.fontLato(fontSize: 11.5, color: textSec),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    BkoBounceable(
-                      onTap: () {
-                        BkoHaptics.light();
-                        context.push('/studio');
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: BkoTheme.goldAccent,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          'Studio',
-                          style: BkoTheme.fontLato(fontSize: 12, fontWeight: FontWeight.w800, color: BkoTheme.darkBgObsidian),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
               ),
-
-              const SizedBox(height: 120),
-            ],
+            ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Map<String, dynamic> _episode(dynamic item) {
+    if (item is! Map) return {};
+    return Map<String, dynamic>.from(
+        item['episode'] is Map ? item['episode'] : item);
+  }
+
+  bool _matchesEpisode(dynamic item) {
+    final ep = _episode(item);
+    if (ep.isEmpty || ep['title'] == null) return false;
+    if (_filterMode == 'VIDEO') return BkoApi.extractVideoUrl(ep) != null;
+    if (_filterMode == 'AUDIO') return BkoApi.extractVideoUrl(ep) == null;
+    return true;
+  }
+
+  Widget _categoryChip(String label, String slug, bool selected) => Padding(
+        padding: const EdgeInsets.only(right: 16),
+        child: Semantics(
+            selected: selected,
+            button: true,
+            child: BkoBounceable(
+              onTap: () =>
+                  ref.read(homeDataProvider.notifier).selectCategory(slug),
+              child: Center(
+                  child: Text(label,
+                      style: BkoTheme.fontLato(
+                          fontSize: 12,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w400,
+                          color: selected
+                              ? BkoTheme.getAccent(context)
+                              : BkoTheme.getTextSecondary(context)))),
+            )),
+      );
+
+  Widget _sectionHeading(String title, String? destination) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Row(children: [
+          Expanded(
+              child: Text(title,
+                  style: BkoTheme.fontPoppins(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.5,
+                      color: BkoTheme.getTextPrimary(context)))),
+          if (destination != null) _buildDiscoverMoreButton(destination),
+        ]),
+      );
+
+  Widget _cover(String url, {double? size}) => ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: url.isEmpty
+            ? SizedBox(
+                width: size,
+                height: size,
+                child: ColoredBox(
+                    color: BkoTheme.getBgSurfaceElevated(context),
+                    child: Icon(IconsaxPlusLinear.microphone_2,
+                        color: BkoTheme.getAccent(context))))
+            : CachedNetworkImage(
+                imageUrl: url,
+                memCacheWidth: size == null
+                    ? null
+                    : (size * MediaQuery.devicePixelRatioOf(context)).round(),
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                placeholder: (context, url) =>
+                    Container(color: BkoTheme.getBgSurfaceElevated(context)),
+                errorWidget: (context, url, error) => Container(
+                    color: BkoTheme.getBgSurfaceElevated(context),
+                    child: Center(
+                        child: Icon(IconsaxPlusLinear.microphone_2,
+                            color: BkoTheme.getAccent(context))))),
+      );
+
+  String _shelfSubtitle(Map<String, dynamic> content, bool podcastRow) {
+    if (podcastRow) {
+      return '${content['author']?['name'] ?? content['organization']?['name'] ?? 'Émission'}';
+    }
+    final name = '${content['podcast']?['name'] ?? ''}';
+    final seconds = (content['durationSeconds'] as num?) ?? 0;
+    return [
+      if (name.isNotEmpty) name,
+      if (seconds > 0) '${(seconds / 60).round()} min'
+    ].join(' · ');
+  }
+
+  Widget _playButton(Map<String, dynamic> ep, VoidCallback onPlay,
+      {bool resume = false}) {
+    return Consumer(builder: (context, ref, _) {
+      final playing = ref.watch(activeEpisodeProvider.select((active) =>
+          active.hasActiveEpisode &&
+          active.episodeId == ep['id']?.toString() &&
+          active.isPlaying));
+      return SizedBox(
+        width: 48,
+        height: 48,
+        child: Center(
+            child: IconButton.filled(
+          tooltip: playing
+              ? 'Pause'
+              : resume
+                  ? 'Reprendre cet épisode'
+                  : 'Lire cet épisode',
+          onPressed: onPlay,
+          style: IconButton.styleFrom(
+            backgroundColor: BkoTheme.getBgSurface(context),
+            foregroundColor: BkoTheme.getTextPrimary(context),
+            minimumSize: const Size(32, 32),
+            maximumSize: const Size(32, 32),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          icon: Icon(playing ? IconsaxPlusLinear.pause : IconsaxPlusLinear.play,
+              size: 15),
+        )),
+      );
+    });
+  }
+
+  Widget _buildResumeGrid(List<dynamic> items, String? destination) {
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _sectionHeading('Reprendre', destination ?? '/library'),
+      const SizedBox(height: 8),
+      SizedBox(
+        height: 164 + 108 * scale,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          itemCount: items.length,
+          separatorBuilder: (_, index) => const SizedBox(width: 16),
+          itemBuilder: (context, index) {
+            final item = items[index];
+            final ep = _episode(item);
+            final position = ((item['positionSeconds'] ??
+                        ep['positionSeconds'] ??
+                        ep['viewer']?['progress']?['positionSeconds']) as num?)
+                    ?.toInt() ??
+                0;
+            final duration = (ep['durationSeconds'] as num?)?.toInt() ?? 0;
+            final remaining =
+                ((duration - position).clamp(0, duration > 0 ? duration : 0) /
+                        60)
+                    .ceil();
+            void play() => _triggerPlayEpisode(ep,
+                resumePositionSeconds: position,
+                attribution: item['attribution'] is Map
+                    ? Map<String, dynamic>.from(item['attribution'])
+                    : null);
+            return SizedBox(
+              width: 144,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  GestureDetector(
+                    onLongPress: () => EpisodeActionsSheet.show(context, ep),
+                    child: Stack(children: [
+                      BkoBounceable(
+                        onTap: play,
+                        child:
+                            _cover(BkoApi.extractCoverUrl(ep) ?? '', size: 144),
+                      ),
+                      Positioned(
+                          right: 4,
+                          bottom: 4,
+                          child: _playButton(ep, play, resume: true)),
+                    ]),
+                  ),
+                  const SizedBox(height: 10),
+                  Text('${ep['title'] ?? 'Épisode'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: BkoTheme.fontLato(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: BkoTheme.getTextPrimary(context))),
+                  const SizedBox(height: 4),
+                  Text(_shelfSubtitle(ep, false),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: BkoTheme.fontLato(
+                          fontSize: 12,
+                          color: BkoTheme.getTextSecondary(context))),
+                  const SizedBox(height: 4),
+                  Text(duration > 0 ? '$remaining min restantes' : 'Reprendre',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: BkoTheme.fontLato(
+                          fontSize: 12,
+                          color: BkoTheme.getTextSecondary(context))),
+                  EpisodePublicationLabel(episode: ep),
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: duration > 0
+                          ? (position / duration).clamp(0.0, 1.0)
+                          : 0,
+                      minHeight: 2,
+                      backgroundColor: BkoTheme.getBgSurfaceElevated(context),
+                      color: BkoTheme.getAccent(context),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
-    ),
-  ),
-],
-),
-);
+      const SizedBox(height: 20),
+    ]);
+  }
+
+  bool _isPodcastSection(Map<String, dynamic> section) {
+    // Le type explicite prime : un épisode brut contient aussi son podcast.
+    final type = section['type']?.toString();
+    if (type == 'PODCAST_ROW') return true;
+    if (type == 'EPISODE_ROW' || type == 'VIDEO_ROW') return false;
+    final items = _asList(section['items']).whereType<Map>();
+    return items.isNotEmpty &&
+        items.every((i) =>
+            i['episode'] == null && i['title'] == null && i['podcast'] is Map);
+  }
+
+  Widget _buildShelf(Map<String, dynamic> section) {
+    final podcastRow = _isPodcastSection(section);
+    if (_filterMode == 'SHOWS' && !podcastRow) return const SizedBox.shrink();
+    if ((_filterMode == 'AUDIO' || _filterMode == 'VIDEO') && podcastRow) {
+      return const SizedBox.shrink();
+    }
+    final items = _asList(section['items'])
+        .where((i) =>
+            i is Map && (podcastRow ? i['podcast'] is Map : _matchesEpisode(i)))
+        .toList();
+    if (items.isEmpty) return const SizedBox.shrink();
+    final destination = section['id'] != null || section['slug'] != null
+        ? _sectionDedicatedDestination(
+            section, podcastRow ? 'PODCAST_ROW' : 'EPISODE_ROW')
+        : '/explore?view=episodes';
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _sectionHeading('${section['title'] ?? 'À découvrir'}', destination),
+      const SizedBox(height: 12),
+      SizedBox(
+          height: 144 + (podcastRow ? 68 : 104) * scale,
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            scrollDirection: Axis.horizontal,
+            itemCount: items.length,
+            separatorBuilder: (context, url) => const SizedBox(width: 16),
+            itemBuilder: (context, index) {
+              final item = items[index] as Map;
+              final content = podcastRow
+                  ? Map<String, dynamic>.from(item['podcast'])
+                  : _episode(item);
+              final attribution = item['attribution'] is Map
+                  ? Map<String, dynamic>.from(item['attribution'])
+                  : null;
+              final batchId = attribution?['batchId']?.toString();
+              final card = Semantics(
+                button: true,
+                label: '${content[podcastRow ? 'name' : 'title']}',
+                child: BkoBounceable(
+                    onTap: () {
+                      if (!podcastRow) {
+                        _triggerPlayEpisode(content, attribution: attribution);
+                      } else {
+                        if (attribution != null) {
+                          BkoTelemetryService().trackInteraction(
+                              batchId: batchId ?? '',
+                              sectionId: '${section['id'] ?? ''}',
+                              sectionSlug: '${section['slug'] ?? ''}',
+                              targetType: 'PODCAST',
+                              targetId: '${content['id'] ?? ''}',
+                              action: 'CLICK',
+                              token: ref.read(authProvider).token);
+                        }
+                        context.push('/podcasts/${content['slug'] ?? ''}');
+                      }
+                    },
+                    child: SizedBox(
+                        width: 144,
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Stack(children: [
+                                _cover(
+                                    BkoApi.extractCoverUrl(content) ??
+                                        '${content['cover'] ?? ''}',
+                                    size: 144),
+                                if (!podcastRow)
+                                  Positioned(
+                                      right: 4,
+                                      bottom: 4,
+                                      child: _playButton(
+                                          content,
+                                          () => _triggerPlayEpisode(content,
+                                              attribution: attribution))),
+                              ]),
+                              const SizedBox(height: 12),
+                              Text(
+                                  '${content[podcastRow ? 'name' : 'title'] ?? ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: BkoTheme.fontLato(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: BkoTheme.getTextPrimary(context))),
+                              const SizedBox(height: 4),
+                              Text(_shelfSubtitle(content, podcastRow),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: BkoTheme.fontLato(
+                                      fontSize: 12,
+                                      color:
+                                          BkoTheme.getTextSecondary(context))),
+                              if (!podcastRow)
+                                EpisodePublicationLabel(episode: content),
+                            ]))),
+              );
+              if (batchId == null) return card;
+              return TrackedVisibilityCard(
+                  batchId: batchId,
+                  sectionId: '${section['id'] ?? ''}',
+                  sectionSlug: '${section['slug'] ?? ''}',
+                  targetType: podcastRow ? 'PODCAST' : 'EPISODE',
+                  targetId: '${content['id'] ?? ''}',
+                  position: (item['position'] as num?)?.toInt() ?? index,
+                  reason: item['reason']?.toString(),
+                  token: ref.read(authProvider).token,
+                  child: card);
+            },
+          )),
+      const SizedBox(height: 24),
+    ]);
   }
 
   Widget _buildFilterBtn(String label, String mode) {
     final isSelected = _filterMode == mode;
-    return BkoBounceable(
-      onTap: () => setState(() => _filterMode = mode),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? BkoTheme.getActivePillBg(context) : BkoTheme.getBgSurface(context),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected ? BkoTheme.getActivePillBg(context) : BkoTheme.getBorderSubtle(context),
-            width: 1,
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 300);
+    return Semantics(
+      selected: isSelected,
+      child: Tooltip(
+        message: label,
+        child: TextButton(
+          onPressed: () => setState(() => _filterMode = mode),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            tapTargetSize: MaterialTapTargetSize.padded,
+            visualDensity: VisualDensity.standard,
+            padding: EdgeInsets.zero,
+            foregroundColor: isSelected
+                ? BkoTheme.getTextPrimary(context)
+                : BkoTheme.getTextSecondary(context),
+            animationDuration: duration,
+            textStyle: BkoTheme.fontPoppins(
+              fontSize: 12,
+              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: BkoTheme.fontLato(
-            fontSize: 11,
-            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-            color: isSelected ? BkoTheme.getActivePillText(context) : BkoTheme.getTextPrimary(context),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, maxLines: 1),
+              const SizedBox(height: 6),
+              AnimatedOpacity(
+                opacity: isSelected ? 1 : 0,
+                duration: duration,
+                curve: Curves.easeOutCubic,
+                child: Container(
+                  width: 22,
+                  height: 2,
+                  decoration: BoxDecoration(
+                    color: BkoTheme.getAccent(context),
+                    borderRadius: BorderRadius.circular(1),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1533,7 +1440,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final discoveryContext = section['discoveryContext'];
     final category = selectedCat != 'all'
         ? selectedCat
-        : (discoveryContext is Map ? discoveryContext['category']?.toString() : null);
+        : (discoveryContext is Map
+            ? discoveryContext['category']?.toString()
+            : null);
 
     return Uri(
       path: '/discovery/sections/$secId',
@@ -1549,44 +1458,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ).toString();
   }
 
-  Widget _buildDiscoverMoreButton(String? targetUrl, {String? defaultTarget}) {
-    final destination = (targetUrl != null && targetUrl.isNotEmpty) ? targetUrl : defaultTarget;
-    if (destination == null || destination.isEmpty) return const SizedBox.shrink();
-
-    return BkoBounceable(
-      onTap: () {
-        BkoHaptics.light();
-        context.push(destination);
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: BkoTheme.getBgSurfaceElevated(context),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: BkoTheme.getBorderSubtle(context)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Découvrir davantage',
-              style: BkoTheme.fontLato(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: BkoTheme.getTextPrimary(context),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Icon(
-              IconsaxPlusLinear.arrow_right_3,
-              size: 11,
-              color: BkoTheme.getTextSecondary(context),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _buildDiscoverMoreButton(String destination) => IconButton(
+        tooltip: 'Tout voir',
+        onPressed: () => context.push(destination),
+        icon: Icon(IconsaxPlusLinear.arrow_right_3,
+            size: 20, color: BkoTheme.getTextSecondary(context)),
+      );
 }
 
 /// Wrapper to safely handle impression tracking on recommendation items.

@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -32,9 +31,8 @@ class BkoMiniPlayer extends ConsumerWidget {
     final active = ref.watch(activeEpisodeProvider);
     if (!active.hasActiveEpisode) return const SizedBox.shrink();
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final glassBg = isDark ? const Color(0xE6161B22) : const Color(0xF2FFFFFF);
-    final glassBorder = isDark ? const Color(0x33E6B009) : const Color(0x250F172A);
+    final glassBg = BkoTheme.getLiquidGlassBg(context).withValues(alpha: 0.94);
+    final glassBorder = BkoTheme.getLiquidGlassBorder(context);
 
     final elapsedStr = _formatDuration(active.currentPosition);
     final totalStr = active.totalDuration > Duration.zero
@@ -48,12 +46,12 @@ class BkoMiniPlayer extends ConsumerWidget {
         decoration: const BoxDecoration(),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(26),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: RepaintBoundary(
             child: Stack(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                   decoration: BoxDecoration(
                     color: glassBg,
                     borderRadius: BorderRadius.circular(26),
@@ -71,14 +69,18 @@ class BkoMiniPlayer extends ConsumerWidget {
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(11),
                                 child: Image.network(
-                                  active.coverUrl.isNotEmpty ? active.coverUrl : '',
+                                  active.coverUrl.isNotEmpty
+                                      ? active.coverUrl
+                                      : '',
                                   width: 44,
                                   height: 44,
                                   fit: BoxFit.cover,
-                                  errorBuilder: (context, error, stackTrace) => Container(
+                                  errorBuilder: (context, error, stackTrace) =>
+                                      Container(
                                     width: 44,
                                     height: 44,
-                                    color: BkoTheme.getBgSurfaceElevated(context),
+                                    color:
+                                        BkoTheme.getBgSurfaceElevated(context),
                                     child: Icon(
                                       IconsaxPlusLinear.music,
                                       color: BkoTheme.getAccent(context),
@@ -118,23 +120,28 @@ class BkoMiniPlayer extends ConsumerWidget {
                                             style: BkoTheme.fontLato(
                                               fontSize: 11,
                                               fontWeight: FontWeight.w500,
-                                              color: BkoTheme.getTextSecondary(context),
+                                              color: BkoTheme.getTextSecondary(
+                                                  context),
                                             ),
                                           ),
                                         ),
                                         const SizedBox(width: 6),
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 5, vertical: 1.5),
                                           decoration: BoxDecoration(
-                                            color: isDark ? const Color(0x33FFBF00) : const Color(0x1ADB8900),
-                                            borderRadius: BorderRadius.circular(4),
+                                            color: BkoTheme.getAccent(context)
+                                                .withValues(alpha: 0.15),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
                                           ),
                                           child: Text(
                                             '$elapsedStr / $totalStr',
                                             style: BkoTheme.fontLato(
                                               fontSize: 9.5,
                                               fontWeight: FontWeight.w700,
-                                              color: isDark ? BkoTheme.goldAccent : const Color(0xFFB45309),
+                                              color:
+                                                  BkoTheme.getAccent(context),
                                             ),
                                           ),
                                         ),
@@ -154,7 +161,9 @@ class BkoMiniPlayer extends ConsumerWidget {
                         isPlaying: active.isPlaying,
                         isLoading: active.isBuffering,
                         onTap: () {
-                          ref.read(activeEpisodeProvider.notifier).togglePlayPause();
+                          ref
+                              .read(activeEpisodeProvider.notifier)
+                              .togglePlayPause();
                         },
                       ),
 
@@ -168,7 +177,9 @@ class BkoMiniPlayer extends ConsumerWidget {
                           tooltip: 'Avancer de 30 secondes',
                           onPressed: () {
                             BkoHaptics.select();
-                            ref.read(activeEpisodeProvider.notifier).seekRelative(30);
+                            ref
+                                .read(activeEpisodeProvider.notifier)
+                                .seekRelative(30);
                           },
                         ),
                       ],
@@ -196,7 +207,8 @@ class BkoMiniPlayer extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(2),
                     child: Container(
                       height: 3.5,
-                      color: isDark ? const Color(0x33FFFFFF) : const Color(0x1F000000),
+                      color: BkoTheme.getTextPrimary(context)
+                          .withValues(alpha: 0.15),
                       alignment: Alignment.centerLeft,
                       child: FractionallySizedBox(
                         widthFactor: active.progress.clamp(0.0, 1.0),

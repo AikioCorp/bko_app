@@ -113,7 +113,8 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
     }
   }
 
-  Future<void> _performFetch({required bool isInitial, bool silent = false}) async {
+  Future<void> _performFetch(
+      {required bool isInitial, bool silent = false}) async {
     final int thisGeneration = ++_requestGeneration;
     final String? thisUserId = ref.read(authProvider).user?['id'] as String?;
 
@@ -128,10 +129,14 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
 
       final previousSlides = state.homeData?['heroSlides'];
       final previousIds = previousSlides is List
-          ? previousSlides.map((slide) {
-              if (slide is! Map || slide['episode'] is! Map) return '';
-              return slide['episode']['id']?.toString() ?? '';
-            }).where((id) => id.isNotEmpty).take(12).join(',')
+          ? previousSlides
+              .map((slide) {
+                if (slide is! Map || slide['episode'] is! Map) return '';
+                return slide['episode']['id']?.toString() ?? '';
+              })
+              .where((id) => id.isNotEmpty)
+              .take(12)
+              .join(',')
           : '';
       final renewHero = !isInitial;
       final homeUrl = Uri(path: '/home', queryParameters: {
@@ -150,7 +155,8 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
       List<dynamic> history = [];
       if (auth.isAuthenticated && auth.token != null) {
         try {
-          final h = await BkoApi.get('/me/continue-listening', token: auth.token);
+          final h =
+              await BkoApi.get('/me/continue-listening', token: auth.token);
           history = _asList(h);
         } catch (_) {}
       }
@@ -162,9 +168,16 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
         return;
       }
 
-      final homeMap = homeDataRes is Map ? Map<String, dynamic>.from(homeDataRes) : null;
-      final feedMap = homeMap?['feed'] is Map ? Map<String, dynamic>.from(homeMap!['feed'] as Map) : null;
-      var initialFeedItems = feedMap != null ? _asList(feedMap['items']) : <dynamic>[];
+      final homeMap =
+          homeDataRes is Map ? Map<String, dynamic>.from(homeDataRes) : null;
+      final feedMap = homeMap?['feed'] is Map
+          ? Map<String, dynamic>.from(homeMap!['feed'] as Map)
+          : null;
+      var initialFeedItems =
+          feedMap != null ? _asList(feedMap['items']) : <dynamic>[];
+      if (initialFeedItems.isEmpty) {
+        initialFeedItems = _asList(homeMap?['feedEpisodes']);
+      }
       var nextCursor = feedMap?['nextCursor']?.toString();
       var hasMore = feedMap?['hasMore'] == true;
 
@@ -231,13 +244,16 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
 
     try {
       final auth = ref.read(authProvider);
-      final cursorParam = state.nextCursor != null ? '&cursor=${state.nextCursor}' : '';
+      final cursorParam =
+          state.nextCursor != null ? '&cursor=${state.nextCursor}' : '';
       final feedRes = await BkoApi.get(
         '/home/feed?country=all&category=${state.selectedCategory}$cursorParam&limit=12',
         token: auth.token,
       );
 
-      if (thisGeneration != _requestGeneration || thisUserId != _activeUserId) return;
+      if (thisGeneration != _requestGeneration || thisUserId != _activeUserId) {
+        return;
+      }
 
       if (feedRes is Map) {
         final newItems = _asList(feedRes['items']);
@@ -245,12 +261,15 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
         final hasMore = feedRes['hasMore'] == true;
 
         // Déduplication par identifiant d'épisode
-        final seenIds = state.feedItems.map((e) {
-          if (e is Map) {
-            return (e['episode']?['id'] ?? e['id'])?.toString();
-          }
-          return null;
-        }).where((id) => id != null).toSet();
+        final seenIds = state.feedItems
+            .map((e) {
+              if (e is Map) {
+                return (e['episode']?['id'] ?? e['id'])?.toString();
+              }
+              return null;
+            })
+            .where((id) => id != null)
+            .toSet();
 
         final filteredNew = newItems.where((e) {
           if (e is Map) {
@@ -317,7 +336,8 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
   }
 }
 
-final homeDataProvider = StateNotifierProvider<HomeDataNotifier, HomeDataState>((ref) {
+final homeDataProvider =
+    StateNotifierProvider<HomeDataNotifier, HomeDataState>((ref) {
   final notifier = HomeDataNotifier(ref);
 
   ref.listen<String?>(

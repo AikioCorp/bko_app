@@ -17,13 +17,14 @@ import '../home/widgets/episode_comments_sheet.dart';
 import '../library/likes_provider.dart';
 import '../shell/shell_providers.dart';
 import 'queue_sheet.dart';
-import 'youtube_player_widget.dart';
+import 'video_player_host.dart';
 
 class FullAudioPlayerSheet extends ConsumerStatefulWidget {
   const FullAudioPlayerSheet({super.key});
 
   static Future<void> show(BuildContext context) async {
     final container = ProviderScope.containerOf(context, listen: false);
+    if (container.read(isFullPlayerOpenProvider)) return;
     container.read(isFullPlayerOpenProvider.notifier).state = true;
     final themeSetting = container.read(themeSettingProvider);
     final isDark = switch (themeSetting) {
@@ -36,6 +37,7 @@ class FullAudioPlayerSheet extends ConsumerStatefulWidget {
       await showModalBottomSheet(
         context: context,
         isScrollControlled: true,
+        useRootNavigator: true,
         useSafeArea: true,
         constraints: const BoxConstraints(maxWidth: 600),
         backgroundColor: Colors.transparent,
@@ -44,10 +46,6 @@ class FullAudioPlayerSheet extends ConsumerStatefulWidget {
       );
     } finally {
       container.read(isFullPlayerOpenProvider.notifier).state = false;
-    }
-    final active = container.read(activeEpisodeProvider);
-    if (active.mode == 'VIDEO' && active.isPlaying) {
-      container.read(activeEpisodeProvider.notifier).pauseVideo();
     }
   }
 
@@ -549,34 +547,7 @@ class _FullAudioPlayerSheetState extends ConsumerState<FullAudioPlayerSheet> {
 
                   // Media Container (YouTube Video or Hosted Video or Artwork)
                   if (active.mode == 'VIDEO')
-                    BkoYoutubePlayerWidget(
-                      coverUrl: active.coverUrl,
-                      videoUrl: active.videoUrl,
-                      isPlaying: active.isPlaying,
-                      startPosition: active.currentPosition,
-                      videoSeekRequestId: active.videoSeekRequestId,
-                      videoSeekTarget: active.videoSeekTarget,
-                      onProgressChanged: (cur, tot) {
-                        ref
-                            .read(activeEpisodeProvider.notifier)
-                            .onVideoProgress(cur, tot);
-                      },
-                      onPlayingChanged: (playing) {
-                        ref
-                            .read(activeEpisodeProvider.notifier)
-                            .onVideoStateChanged(isPlaying: playing);
-                      },
-                      onEnded: () {
-                        ref
-                            .read(activeEpisodeProvider.notifier)
-                            .onVideoEnded();
-                      },
-                      onPlaybackError: (msg) {
-                        ref
-                            .read(activeEpisodeProvider.notifier)
-                            .onVideoError(msg);
-                      },
-                    )
+                    const VideoPlayerSlot()
                   else
                     Builder(
                       builder: (context) {

@@ -183,9 +183,8 @@ class ActiveEpisodeState {
       podcastSlug: podcastSlug ?? this.podcastSlug,
       episodeSlug: episodeSlug ?? this.episodeSlug,
       playbackSpeed: playbackSpeed ?? this.playbackSpeed,
-      sleepTimerEndsAt: clearSleepTimer
-          ? null
-          : (sleepTimerEndsAt ?? this.sleepTimerEndsAt),
+      sleepTimerEndsAt:
+          clearSleepTimer ? null : (sleepTimerEndsAt ?? this.sleepTimerEndsAt),
       queue: queue ?? this.queue,
       errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
       videoSeekRequestId: videoSeekRequestId ?? this.videoSeekRequestId,
@@ -258,8 +257,10 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
   ActiveEpisodeNotifier(this._audioHandler, {Ref? ref})
       : _ref = ref,
         super(const ActiveEpisodeState()) {
-    _subscriptions.add(_audioHandler.positionStream.listen(_onPosition, onError: (_) {}));
-    _subscriptions.add(_audioHandler.durationStream.listen(_onDuration, onError: (_) {}));
+    _subscriptions
+        .add(_audioHandler.positionStream.listen(_onPosition, onError: (_) {}));
+    _subscriptions
+        .add(_audioHandler.durationStream.listen(_onDuration, onError: (_) {}));
     _subscriptions.add(_audioHandler.playerStateStream.listen(
       (playerState) {
         if (!mounted) return;
@@ -347,7 +348,11 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
 
   void _onDuration(Duration? duration) {
     if (!mounted) return;
-    if (duration == null || duration == Duration.zero || !state.hasActiveEpisode) return;
+    if (duration == null ||
+        duration == Duration.zero ||
+        !state.hasActiveEpisode) {
+      return;
+    }
     if (duration == state.totalDuration) return;
     state = state.copyWith(
       totalDuration: duration,
@@ -380,11 +385,14 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
     );
   }
 
-  void _startHeartbeat(String epId, {String? recommendationId, String? sectionId}) {
+  void _startHeartbeat(String epId,
+      {String? recommendationId, String? sectionId}) {
     _heartbeatTimer?.cancel();
     _lastTickTime = DateTime.now();
     _heartbeatTimer = Timer.periodic(const Duration(seconds: 15), (timer) {
-      if (!state.isPlaying || !state.hasActiveEpisode || _telemetrySessionId == null) {
+      if (!state.isPlaying ||
+          !state.hasActiveEpisode ||
+          _telemetrySessionId == null) {
         _lastTickTime = null;
         return;
       }
@@ -396,7 +404,8 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
         return;
       }
 
-      final wallClockSec = now.difference(_lastTickTime!).inMilliseconds / 1000.0;
+      final wallClockSec =
+          now.difference(_lastTickTime!).inMilliseconds / 1000.0;
       final contentDelta = curPos - _lastProgressSec;
       final speed = state.playbackSpeed > 0 ? state.playbackSpeed : 1.0;
 
@@ -473,9 +482,10 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
 
     final totalDur = _parseDuration(duration);
     final epId = episodeId ?? '';
-    final startPos = (initialPosition != null && initialPosition > Duration.zero)
-        ? initialPosition
-        : Duration.zero;
+    final startPos =
+        (initialPosition != null && initialPosition > Duration.zero)
+            ? initialPosition
+            : Duration.zero;
 
     // Initialiser une nouvelle session d'écoute pour la télémétrie
     _telemetrySessionId = BkoTelemetryService().generateSessionId();
@@ -491,7 +501,8 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
         recommendationId: recommendationId,
         sectionId: sectionId,
       );
-      _startHeartbeat(epId, recommendationId: recommendationId, sectionId: sectionId);
+      _startHeartbeat(epId,
+          recommendationId: recommendationId, sectionId: sectionId);
     }
 
     state = ActiveEpisodeState(
@@ -517,15 +528,17 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
       sleepTimerEndsAt: state.sleepTimerEndsAt,
       queue: newQueue ?? state.queue,
       errorMessage: null,
-      videoSeekRequestId:
-          targetMode == 'VIDEO' && startPos > Duration.zero ? state.videoSeekRequestId + 1 : 0,
+      videoSeekRequestId: targetMode == 'VIDEO' && startPos > Duration.zero
+          ? state.videoSeekRequestId + 1
+          : 0,
       videoSeekTarget:
           targetMode == 'VIDEO' && startPos > Duration.zero ? startPos : null,
     );
 
     if (targetMode == 'AUDIO') {
       try {
-        debugPrint('[ActiveEpisodeNotifier] Loading audio for "$title" from $audioSource');
+        debugPrint(
+            '[ActiveEpisodeNotifier] Loading audio for "$title" from $audioSource');
         await _audioHandler.load(
           item: MediaItem(
             id: epId.isNotEmpty ? epId : audioSource.toString(),
@@ -724,7 +737,9 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
       try {
         await _audioHandler.load(
           item: MediaItem(
-            id: targetEpisodeId.isNotEmpty ? targetEpisodeId : source.toString(),
+            id: targetEpisodeId.isNotEmpty
+                ? targetEpisodeId
+                : source.toString(),
             album: state.showName,
             title: state.title,
             artist: state.showName,
@@ -780,7 +795,9 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
     if (!mounted || state.mode != 'VIDEO' || !state.hasActiveEpisode) return;
     final effectiveTotal = (total != null && total > Duration.zero)
         ? total
-        : (state.totalDuration > Duration.zero ? state.totalDuration : Duration.zero);
+        : (state.totalDuration > Duration.zero
+            ? state.totalDuration
+            : Duration.zero);
     state = state.copyWith(
       currentPosition: current,
       totalDuration: effectiveTotal,
@@ -790,7 +807,8 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
 
   void onVideoStateChanged({required bool isPlaying, PlaybackStatus? status}) {
     if (!mounted || state.mode != 'VIDEO' || !state.hasActiveEpisode) return;
-    final newStatus = status ?? (isPlaying ? PlaybackStatus.playing : PlaybackStatus.paused);
+    final newStatus =
+        status ?? (isPlaying ? PlaybackStatus.playing : PlaybackStatus.paused);
     if (isPlaying) {
       _lastTickTime ??= DateTime.now();
     } else {
@@ -852,7 +870,8 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
       final nextPlaying = !state.isPlaying;
       state = state.copyWith(
         isPlaying: nextPlaying,
-        playbackStatus: nextPlaying ? PlaybackStatus.playing : PlaybackStatus.paused,
+        playbackStatus:
+            nextPlaying ? PlaybackStatus.playing : PlaybackStatus.paused,
       );
     } else {
       if (state.isPlaying) {
@@ -1053,7 +1072,8 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
     }
 
     if (str.contains(':')) {
-      final parts = str.split(':').map((p) => int.tryParse(p.trim()) ?? 0).toList();
+      final parts =
+          str.split(':').map((p) => int.tryParse(p.trim()) ?? 0).toList();
       if (parts.length == 3) {
         return Duration(hours: parts[0], minutes: parts[1], seconds: parts[2]);
       } else if (parts.length == 2) {
@@ -1065,17 +1085,23 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
     int minutes = 0;
     int seconds = 0;
 
-    final hourMatch = RegExp(r'(\d+)\s*(?:h|heure|heures)\b', caseSensitive: false).firstMatch(str);
+    final hourMatch =
+        RegExp(r'(\d+)\s*(?:h|heure|heures)\b', caseSensitive: false)
+            .firstMatch(str);
     if (hourMatch != null) {
       hours = int.tryParse(hourMatch.group(1)!) ?? 0;
     }
 
-    final minMatch = RegExp(r'(\d+)\s*(?:m|min|minute|minutes)\b', caseSensitive: false).firstMatch(str);
+    final minMatch =
+        RegExp(r'(\d+)\s*(?:m|min|minute|minutes)\b', caseSensitive: false)
+            .firstMatch(str);
     if (minMatch != null) {
       minutes = int.tryParse(minMatch.group(1)!) ?? 0;
     }
 
-    final secMatch = RegExp(r'(\d+)\s*(?:s|sec|seconde|secondes)\b', caseSensitive: false).firstMatch(str);
+    final secMatch =
+        RegExp(r'(\d+)\s*(?:s|sec|seconde|secondes)\b', caseSensitive: false)
+            .firstMatch(str);
     if (secMatch != null) {
       seconds = int.tryParse(secMatch.group(1)!) ?? 0;
     }
@@ -1110,7 +1136,7 @@ final activeEpisodeProvider =
   return ActiveEpisodeNotifier(ref.watch(audioHandlerProvider), ref: ref);
 });
 
-// State for Scroll Navigation Bar Visibility (true = visible, false = hidden on scroll down)
+// Navigation visibility changes only at thresholds, never on every pixel.
 class ShellNavVisibilityNotifier extends StateNotifier<bool> {
   ShellNavVisibilityNotifier() : super(true);
 
@@ -1128,27 +1154,36 @@ final shellNavVisibilityProvider =
 
 final isFullPlayerOpenProvider = StateProvider<bool>((ref) => false);
 
-/// Smoothly hides/shows the navigation bar and animates the floating mini-player
-/// on scroll up/down across screens in the application.
-bool handleShellScrollNotification(ScrollNotification notification, WidgetRef ref) {
+/// Only the main vertical page controls the shell. Reversing direction in the
+/// middle of a page must never reopen the navigation.
+bool handleShellScrollNotification(
+    ScrollNotification notification, WidgetRef ref) {
+  if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+    return false;
+  }
+  if (notification is! ScrollUpdateNotification &&
+      notification is! UserScrollNotification) {
+    return false;
+  }
+  final pixels = notification.metrics.pixels;
+  final notifier = ref.read(shellNavVisibilityProvider.notifier);
+  if (!ref.read(activeEpisodeProvider).hasActiveEpisode) {
+    notifier.setVisible(true);
+    return false;
+  }
   if (notification is ScrollUpdateNotification) {
-    final delta = notification.scrollDelta ?? 0.0;
-    final pixels = notification.metrics.pixels;
-    if (pixels <= 10) {
-      ref.read(shellNavVisibilityProvider.notifier).setVisible(true);
-    } else if (delta > 2.5 && pixels > 25) {
-      ref.read(shellNavVisibilityProvider.notifier).setVisible(false);
-    } else if (delta < -2.5) {
-      ref.read(shellNavVisibilityProvider.notifier).setVisible(true);
+    if (pixels <= 24) {
+      notifier.setVisible(true);
+    } else if (pixels > 48 && (notification.scrollDelta ?? 0) > 0) {
+      notifier.setVisible(false);
     }
   } else if (notification is UserScrollNotification) {
-    if (notification.direction == ScrollDirection.forward) {
-      ref.read(shellNavVisibilityProvider.notifier).setVisible(true);
-    } else if (notification.direction == ScrollDirection.reverse &&
-        notification.metrics.pixels > 25) {
-      ref.read(shellNavVisibilityProvider.notifier).setVisible(false);
+    if (pixels <= 24) {
+      notifier.setVisible(true);
+    } else if (pixels > 48 &&
+        notification.direction == ScrollDirection.reverse) {
+      notifier.setVisible(false);
     }
   }
   return false;
 }
-

@@ -1,5 +1,7 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/bko_theme.dart';
 
@@ -10,37 +12,49 @@ class OnboardingScreen extends StatefulWidget {
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen> {
+class _OnboardingScreenState extends State<OnboardingScreen>
+    with TickerProviderStateMixin {
   final PageController _pageController = PageController();
+  late final AnimationController _ambientController;
   int _currentIndex = 0;
 
   final List<_OnboardingSlideData> _slides = const [
     _OnboardingSlideData(
       badge: 'DÉCOUVRIR',
-      title: 'Des voix à découvrir. Des histoires à partager.',
+      title: 'Des voix qui comptent.',
       description:
-          'Explorez des podcasts, des idées et des conversations selon vos envies.',
+          "Explore des podcasts, des débats et des histoires qui t'inspirent.",
       type: _VisualType.discover,
     ),
     _OnboardingSlideData(
-      badge: 'ÉCOUTER OU REGARDER',
-      title: 'Votre écoute, à votre façon.',
+      badge: 'AUDIO & VIDÉO',
+      title: 'Écoute ou regarde, partout.',
       description:
-          'Découvrez des épisodes audio et vidéo, et retrouvez vos contenus préférés.',
+          "Passe librement de l'audio à la vidéo et continue ton écoute en arrière-plan.",
       type: _VisualType.listenOrWatch,
     ),
     _OnboardingSlideData(
-      badge: 'COMMENCER',
-      title: 'Trouvez votre prochaine découverte.',
+      badge: 'SUR MESURE',
+      title: 'Ton univers, sur mesure.',
       description:
-          'Parcourez les émissions, suivez celles qui vous plaisent et composez votre bibliothèque.',
-      type: _VisualType.start,
+          "Suis tes émissions préférées et reprends exactement où tu t'es arrêté.",
+      type: _VisualType.personalize,
     ),
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _ambientController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 6),
+    )..repeat();
+  }
+
+  @override
   void dispose() {
     _pageController.dispose();
+    _ambientController.dispose();
     super.dispose();
   }
 
@@ -75,8 +89,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void _nextPage() {
     if (_currentIndex < _slides.length - 1) {
       _pageController.nextPage(
-        duration: const Duration(milliseconds: 350),
-        curve: Curves.fastOutSlowIn,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
       );
     } else {
       _finishAndExplore();
@@ -85,35 +99,65 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isLast = _currentIndex == _slides.length - 1;
+    final accent = BkoTheme.getAccent(context);
+    final primaryBtnBg = BkoTheme.getPrimaryButtonBg(context);
+    final primaryBtnFg = Theme.of(context).brightness == Brightness.dark
+        ? BkoTheme.onBrand
+        : BkoTheme.onMedia;
+
     return Scaffold(
       backgroundColor: BkoTheme.getBgObsidian(context),
       body: SafeArea(
         child: Column(
           children: [
-            // Top Bar: Passer Button
+            // Top bar: sleek pill "Passer" button (fades out on last slide)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Semantics(
-                    button: true,
-                    label: "Passer l'introduction",
-                    child: SizedBox(
-                      height: 48,
-                      child: TextButton(
-                        onPressed: _skipOnboarding,
-                        style: TextButton.styleFrom(
-                          foregroundColor: BkoTheme.getTextSecondary(context),
-                          minimumSize: const Size(48, 48),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                  AnimatedOpacity(
+                    duration: const Duration(milliseconds: 220),
+                    opacity: isLast ? 0.0 : 1.0,
+                    child: IgnorePointer(
+                      ignoring: isLast,
+                      child: Material(
+                        color: BkoTheme.getBgSurfaceElevated(context)
+                            .withValues(alpha: 0.75),
+                        shape: StadiumBorder(
+                          side: BorderSide(
+                            color: BkoTheme.getBorderSubtle(context),
+                            width: 1,
+                          ),
                         ),
-                        child: Text(
-                          'Passer',
-                          style: BkoTheme.fontPoppins(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: BkoTheme.getTextSecondary(context),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: _skipOnboarding,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 7,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Passer',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: BkoTheme.getTextSecondary(context),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  IconsaxPlusLinear.arrow_right_3,
+                                  size: 14,
+                                  color: BkoTheme.getTextSecondary(context),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -123,208 +167,177 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
             ),
 
-            // Page View
+            // Slides
             Expanded(
               child: PageView.builder(
                 controller: _pageController,
-                onPageChanged: (index) {
-                  setState(() {
-                    _currentIndex = index;
-                  });
-                },
                 itemCount: _slides.length,
+                onPageChanged: (index) {
+                  setState(() => _currentIndex = index);
+                },
                 itemBuilder: (context, index) {
                   final slide = _slides[index];
                   return Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        return SingleChildScrollView(
-                          physics: const ClampingScrollPhysics(),
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                                minHeight: constraints.maxHeight),
-                            child: IntrinsicHeight(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const SizedBox(height: 8),
-
-                                  // Offline Geometric Visual Container
-                                  Center(
-                                    child: _VisualContainer(type: slide.type),
-                                  ),
-
-                                  const SizedBox(height: 24),
-
-                                  // Badge
-                                  Text(
-                                    slide.badge,
-                                    style: BkoTheme.fontPoppins(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 2.0,
-                                      color: BkoTheme.getAccent(context),
-                                    ),
-                                  ),
-
-                                  const SizedBox(height: 8),
-
-                                  // Main Title
-                                  Text(
-                                    slide.title,
-                                    style: BkoTheme.fontPoppins(
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: -0.4,
-                                      height: 1.25,
-                                      color: BkoTheme.getTextPrimary(context),
-                                    ),
-                                  ),
-
-                                  const SizedBox(height: 12),
-
-                                  // Description
-                                  Text(
-                                    slide.description,
-                                    style: BkoTheme.fontPoppins(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w400,
-                                      height: 1.5,
-                                      color: BkoTheme.getTextSecondary(context),
-                                    ),
-                                  ),
-
-                                  const Spacer(),
-                                  const SizedBox(height: 12),
-                                ],
-                              ),
-                            ),
+                    child: Column(
+                      children: [
+                        // Animated visual stage
+                        Expanded(
+                          flex: 6,
+                          child: Center(
+                            child: _buildSlideVisual(slide.type, accent),
                           ),
-                        );
-                      },
+                        ),
+
+                        // Text copy
+                        Expanded(
+                          flex: 4,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: accent.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(99),
+                                  border: Border.all(
+                                    color: accent.withValues(alpha: 0.30),
+                                    width: 1,
+                                  ),
+                                ),
+                                child: Text(
+                                  slide.badge,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1.4,
+                                    color: accent,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                slide.title,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.15,
+                                  letterSpacing: -0.5,
+                                  color: BkoTheme.getTextPrimary(context),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                slide.description,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  height: 1.45,
+                                  color: BkoTheme.getTextSecondary(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 },
               ),
             ),
 
-            // Bottom Section: Indicators & Action Buttons
+            // Bottom indicator + actions
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Dot Indicator
+                  // Animated progress dots
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(
-                      _slides.length,
-                      (index) => Semantics(
-                        label: 'Écran ${index + 1} sur ${_slides.length}',
-                        selected: _currentIndex == index,
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 250),
-                          curve: Curves.fastOutSlowIn,
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
-                          width: _currentIndex == index ? 24 : 8,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: _currentIndex == index
-                                ? BkoTheme.goldAccent
-                                : BkoTheme.getBorderSubtle(context),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
+                    children: List.generate(_slides.length, (i) {
+                      final active = i == _currentIndex;
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeOutCubic,
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        width: active ? 26 : 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: active
+                              ? accent
+                              : BkoTheme.getBorderStrong(context),
+                          borderRadius: BorderRadius.circular(99),
                         ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 22),
+
+                  // Primary CTA
+                  SizedBox(
+                    width: double.infinity,
+                    height: 54,
+                    child: ElevatedButton(
+                      onPressed: _nextPage,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: primaryBtnBg,
+                        foregroundColor: primaryBtnFg,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            isLast ? 'Commencer' : 'Suivant',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Icon(
+                            isLast
+                                ? IconsaxPlusBold.play
+                                : IconsaxPlusLinear.arrow_right_3,
+                            size: 18,
+                          ),
+                        ],
                       ),
                     ),
                   ),
 
-                  const SizedBox(height: 20),
-
-                  // Action Buttons with Smooth CrossFade
-                  AnimatedCrossFade(
-                    duration: const Duration(milliseconds: 200),
-                    crossFadeState: _currentIndex == _slides.length - 1
-                        ? CrossFadeState.showSecond
-                        : CrossFadeState.showFirst,
-                    firstChild: SizedBox(
-                      width: double.infinity,
-                      height: 52,
-                      child: ElevatedButton(
-                        onPressed: _nextPage,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: BkoTheme.goldAccent,
-                          foregroundColor: Colors.black,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
-                        child: Text(
-                          'Continuer',
-                          style: BkoTheme.fontPoppins(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.black,
-                          ),
-                        ),
-                      ),
-                    ),
-                    secondChild: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: double.infinity,
-                          height: 52,
-                          child: ElevatedButton(
-                            onPressed: _finishAndExplore,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: BkoTheme.goldAccent,
-                              foregroundColor: Colors.black,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
+                  // Secondary login link on final slide
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    child: isLast
+                        ? Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: TextButton(
+                              onPressed: _finishAndLogin,
+                              style: TextButton.styleFrom(
+                                foregroundColor:
+                                    BkoTheme.getTextSecondary(context),
+                              ),
+                              child: const Text(
+                                "J'ai déjà un compte",
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                            child: Text(
-                              'Explorer les épisodes',
-                              style: BkoTheme.fontPoppins(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.black,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: OutlinedButton(
-                            onPressed: _finishAndLogin,
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: BkoTheme.getBgSurface(context),
-                              foregroundColor: BkoTheme.getTextPrimary(context),
-                              side: BorderSide(
-                                  color: BkoTheme.getBorderSubtle(context)),
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            child: Text(
-                              'Se connecter',
-                              style: BkoTheme.fontPoppins(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: BkoTheme.getTextPrimary(context),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                          )
+                        : const SizedBox(height: 12),
                   ),
                 ],
               ),
@@ -334,9 +347,29 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
     );
   }
+
+  Widget _buildSlideVisual(_VisualType type, Color accent) {
+    switch (type) {
+      case _VisualType.discover:
+        return _DiscoverMarqueeVisual(
+          controller: _ambientController,
+          accent: accent,
+        );
+      case _VisualType.listenOrWatch:
+        return _PlayerModeVisual(
+          controller: _ambientController,
+          accent: accent,
+        );
+      case _VisualType.personalize:
+        return _CascadeLibraryVisual(
+          controller: _ambientController,
+          accent: accent,
+        );
+    }
+  }
 }
 
-enum _VisualType { discover, listenOrWatch, start }
+enum _VisualType { discover, listenOrWatch, personalize }
 
 class _OnboardingSlideData {
   final String badge;
@@ -352,508 +385,473 @@ class _OnboardingSlideData {
   });
 }
 
-class _VisualContainer extends StatelessWidget {
-  final _VisualType type;
+/// Slide 1: Minimalist central microphone with concentric radiating waves (Apple style)
+class _DiscoverMarqueeVisual extends StatelessWidget {
+  final AnimationController controller;
+  final Color accent;
 
-  const _VisualContainer({required this.type});
+  const _DiscoverMarqueeVisual({
+    required this.controller,
+    required this.accent,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: BkoTheme.getBgSurface(context),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: BkoTheme.getBorderSubtle(context)),
-      ),
-      child: switch (type) {
-        _VisualType.discover => _buildDiscoverVisual(context),
-        _VisualType.listenOrWatch => _buildListenOrWatchVisual(context),
-        _VisualType.start => _buildStartVisual(context),
-      },
-    );
-  }
+    final surface = BkoTheme.getBgSurface(context);
 
-  Widget _buildDiscoverVisual(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Row(
-          children: [
-            _buildMiniCover(
-              context: context,
-              icon: Icons.podcasts_rounded,
-              category: 'Société',
-              tag: 'Idées',
-              iconColor: BkoTheme.goldAccent,
-            ),
-            const SizedBox(width: 10),
-            _buildMiniCover(
-              context: context,
-              icon: Icons.record_voice_over_rounded,
-              category: 'Débats',
-              tag: 'Direct',
-              iconColor: BkoTheme.getTextPrimary(context),
-            ),
-            const SizedBox(width: 10),
-            _buildMiniCover(
-              context: context,
-              icon: Icons.menu_book_rounded,
-              category: 'Récits',
-              tag: 'Culture',
-              iconColor: BkoTheme.goldAccent,
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: BkoTheme.getBgSurface(context),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: BkoTheme.getBorderSubtle(context)),
-          ),
-          child: Row(
+    return SizedBox(
+      width: 260,
+      height: 260,
+      child: AnimatedBuilder(
+        animation: controller,
+        builder: (context, _) {
+          final t = controller.value;
+          final breath = 1.0 + math.sin(t * 2 * math.pi) * 0.04;
+
+          return Stack(
+            alignment: Alignment.center,
             children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: BkoTheme.getBgSurface(context),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: BkoTheme.getBorderSubtle(context)),
+              // 3 concentric radiating wave rings
+              for (int i = 0; i < 3; i++)
+                Builder(
+                  builder: (_) {
+                    final progress = (t + i / 3.0) % 1.0;
+                    final size = 104.0 + progress * 146.0;
+                    final opacity = (1.0 - progress).clamp(0.0, 1.0) * 0.45;
+                    return Container(
+                      width: size,
+                      height: size,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: accent.withValues(alpha: opacity),
+                          width: 1.5,
+                        ),
+                      ),
+                    );
+                  },
                 ),
-                child: Icon(
-                  Icons.explore_rounded,
-                  color: BkoTheme.getAccent(context),
-                  size: 18,
+
+              // Soft radial ambient glow
+              Container(
+                width: 170,
+                height: 170,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      accent.withValues(alpha: 0.24),
+                      accent.withValues(alpha: 0.0),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Découverte libre & ouverte',
-                      style: BkoTheme.fontPoppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: BkoTheme.getTextPrimary(context),
+
+              // Central dark/gold microphone medallion
+              Transform.scale(
+                scale: breath,
+                child: Container(
+                  width: 98,
+                  height: 98,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: surface,
+                    border: Border.all(
+                      color: accent.withValues(alpha: 0.55),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: Center(
+                    child: Container(
+                      width: 68,
+                      height: 68,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: accent.withValues(alpha: 0.14),
+                      ),
+                      child: Icon(
+                        IconsaxPlusBold.microphone_2,
+                        color: accent,
+                        size: 32,
                       ),
                     ),
-                    Text(
-                      'Des formats variés pour tous les goûts',
-                      style: BkoTheme.fontPoppins(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w400,
-                        color: BkoTheme.getTextSecondary(context),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Slide 2: Floating mini-player with waveform, progress bar, Audio/Video toggle & offline badge
+class _PlayerModeVisual extends StatelessWidget {
+  final AnimationController controller;
+  final Color accent;
+
+  const _PlayerModeVisual({
+    required this.controller,
+    required this.accent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = BkoTheme.getBgSurface(context);
+    final surfaceElevated = BkoTheme.getBgSurfaceElevated(context);
+    final border = BkoTheme.getBorderSubtle(context);
+    final textPrimary = BkoTheme.getTextPrimary(context);
+    final textSecondary = BkoTheme.getTextSecondary(context);
+
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final t = controller.value;
+        final floatY = math.sin(t * 2 * math.pi) * 6.0;
+        final isVideoMode = t >= 0.5;
+        final progress = (t * 2) % 1.0;
+
+        return Transform.translate(
+          offset: Offset(0, floatY),
+          child: Container(
+            width: 286,
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: accent.withValues(alpha: 0.28),
+                width: 1,
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Top row: Audio / Video animated pill + offline badge
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: surfaceElevated,
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: border, width: 1),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _modeChip(
+                            label: 'Audio',
+                            icon: IconsaxPlusBold.headphone,
+                            active: !isVideoMode,
+                            accent: accent,
+                            textSecondary: textSecondary,
+                          ),
+                          _modeChip(
+                            label: 'Vidéo',
+                            icon: IconsaxPlusBold.video_play,
+                            active: isVideoMode,
+                            accent: accent,
+                            textSecondary: textSecondary,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: surfaceElevated,
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: border, width: 1),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            IconsaxPlusBold.sound,
+                            size: 13,
+                            color: accent,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'En continu',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-              Icon(
-                Icons.arrow_forward_rounded,
-                color: BkoTheme.getTextSecondary(context),
-                size: 16,
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
 
-  Widget _buildMiniCover({
-    required BuildContext context,
-    required IconData icon,
-    required String category,
-    required String tag,
-    required Color iconColor,
-  }) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: BkoTheme.getBgSurface(context),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: BkoTheme.getBorderSubtle(context)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: [
-                Icon(icon, color: iconColor, size: 22),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: BkoTheme.getBgSurface(context),
-                    borderRadius: BorderRadius.circular(6),
-                    border:
-                        Border.all(color: BkoTheme.getBorderSubtle(context)),
-                  ),
-                  child: Text(
-                    tag,
-                    style: BkoTheme.fontPoppins(
-                      fontSize: 8,
-                      fontWeight: FontWeight.w600,
-                      color: BkoTheme.getTextSecondary(context),
+                const SizedBox(height: 18),
+
+                // Episode info + animated waveform
+                Row(
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: accent.withValues(alpha: 0.35),
+                          width: 1,
+                        ),
+                      ),
+                      child: Icon(
+                        isVideoMode
+                            ? IconsaxPlusBold.video_play
+                            : IconsaxPlusBold.microphone_2,
+                        color: accent,
+                        size: 24,
+                      ),
                     ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Épisode du jour',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            isVideoMode
+                                ? 'Lecture vidéo HD'
+                                : 'Lecture audio en arrière-plan',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 18),
+
+                // Animated waveform bars
+                SizedBox(
+                  height: 28,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: List.generate(18, (i) {
+                      final phase = (t * 2 * math.pi) + i * 0.55;
+                      final wave = (math.sin(phase) + 1) / 2;
+                      final barHeight = 6.0 + wave * 20.0;
+                      final played = i / 18.0 <= progress;
+                      return Container(
+                        width: 4,
+                        height: barHeight,
+                        decoration: BoxDecoration(
+                          color: played
+                              ? accent
+                              : border,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      );
+                    }),
+                  ),
+                ),
+
+                const SizedBox(height: 14),
+
+                // Progress bar
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 4,
+                    backgroundColor: border,
+                    valueColor: AlwaysStoppedAnimation<Color>(accent),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              category,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: BkoTheme.fontPoppins(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: BkoTheme.getTextPrimary(context),
-              ),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
-  Widget _buildListenOrWatchVisual(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        // Mini Player Preview
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: BkoTheme.getBgSurface(context),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: BkoTheme.getBorderSubtle(context)),
+  Widget _modeChip({
+    required String label,
+    required IconData icon,
+    required bool active,
+    required Color accent,
+    required Color textSecondary,
+  }) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 240),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: active ? accent : Colors.transparent,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            size: 13,
+            color: active ? BkoTheme.onBrand : textSecondary,
           ),
-          child: Row(
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: active ? BkoTheme.onBrand : textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Slide 3: Clean central library hub with 4 floating animated pills around it
+class _CascadeLibraryVisual extends StatelessWidget {
+  final AnimationController controller;
+  final Color accent;
+
+  const _CascadeLibraryVisual({
+    required this.controller,
+    required this.accent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = BkoTheme.getBgSurface(context);
+    final surfaceElevated = BkoTheme.getBgSurfaceElevated(context);
+    final border = BkoTheme.getBorderSubtle(context);
+    final textPrimary = BkoTheme.getTextPrimary(context);
+
+    final pills = [
+      (IconsaxPlusBold.heart, 'Favoris', const Offset(-72, -66), 0.0),
+      (IconsaxPlusBold.notification, 'Nouveautés', const Offset(72, -58), 1.5),
+      (IconsaxPlusBold.clock, 'Reprise', const Offset(-74, 62), 3.0),
+      (IconsaxPlusBold.music_playlist, 'Playlists', const Offset(72, 64), 4.5),
+    ];
+
+    return SizedBox(
+      width: 280,
+      height: 240,
+      child: AnimatedBuilder(
+        animation: controller,
+        builder: (context, _) {
+          final t = controller.value * 2 * math.pi;
+
+          return Stack(
+            alignment: Alignment.center,
             children: [
+              // Subtle radial glow
               Container(
-                width: 40,
-                height: 40,
+                width: 190,
+                height: 190,
                 decoration: BoxDecoration(
-                  color: BkoTheme.goldAccent,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.play_arrow_rounded,
-                  color: Colors.black,
-                  size: 24,
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      accent.withValues(alpha: 0.20),
+                      accent.withValues(alpha: 0.0),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Lecture en cours',
-                      style: BkoTheme.fontPoppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: BkoTheme.getTextPrimary(context),
+
+              // Subtle orbit ring
+              Container(
+                width: 170,
+                height: 170,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: border.withValues(alpha: 0.7),
+                    width: 1,
+                  ),
+                ),
+              ),
+
+              // Central hub
+              Container(
+                width: 82,
+                height: 82,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: surface,
+                  border: Border.all(
+                    color: accent.withValues(alpha: 0.55),
+                    width: 1.5,
+                  ),
+                ),
+                child: Icon(
+                  IconsaxPlusBold.headphone,
+                  color: accent,
+                  size: 32,
+                ),
+              ),
+
+              // 4 floating animated pills
+              for (final pill in pills)
+                Transform.translate(
+                  offset: Offset(
+                    pill.$3.dx,
+                    pill.$3.dy + math.sin(t + pill.$4) * 5.0,
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: surfaceElevated,
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(
+                        color: border,
+                        width: 1,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Row(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Expanded(
-                          flex: 4,
-                          child: Container(
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: BkoTheme.goldAccent,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          flex: 6,
-                          child: Container(
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: BkoTheme.getBorderSubtle(context),
-                              borderRadius: BorderRadius.circular(2),
-                            ),
+                        Icon(pill.$1, size: 15, color: accent),
+                        const SizedBox(width: 6),
+                        Text(
+                          pill.$2,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: textPrimary,
                           ),
                         ),
                       ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
             ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        // Two Formats: Audio and Video
-        Row(
-          children: [
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: BkoTheme.getBgSurface(context),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: BkoTheme.getBorderSubtle(context)),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: BkoTheme.getBgSurface(context),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                            color: BkoTheme.getBorderSubtle(context)),
-                      ),
-                      child: Icon(
-                        Icons.headphones_rounded,
-                        color: BkoTheme.getAccent(context),
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Format Audio',
-                            style: BkoTheme.fontPoppins(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: BkoTheme.getTextPrimary(context),
-                            ),
-                          ),
-                          Text(
-                            'Écoute nomade',
-                            style: BkoTheme.fontPoppins(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w400,
-                              color: BkoTheme.getTextSecondary(context),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: BkoTheme.getBgSurface(context),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: BkoTheme.getBorderSubtle(context)),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: BkoTheme.getBgSurface(context),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                            color: BkoTheme.getBorderSubtle(context)),
-                      ),
-                      child: Icon(
-                        Icons.play_circle_outline_rounded,
-                        color: BkoTheme.getAccent(context),
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Format Vidéo',
-                            style: BkoTheme.fontPoppins(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: BkoTheme.getTextPrimary(context),
-                            ),
-                          ),
-                          Text(
-                            'Émissions filmées',
-                            style: BkoTheme.fontPoppins(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w400,
-                              color: BkoTheme.getTextSecondary(context),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStartVisual(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        // Show / Follow card
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: BkoTheme.getBgSurface(context),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: BkoTheme.getBorderSubtle(context)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: BkoTheme.getBgSurface(context),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: BkoTheme.getBorderSubtle(context)),
-                ),
-                child: Icon(
-                  Icons.podcasts_rounded,
-                  color: BkoTheme.getAccent(context),
-                  size: 18,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Émissions suivies',
-                      style: BkoTheme.fontPoppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: BkoTheme.getTextPrimary(context),
-                      ),
-                    ),
-                    Text(
-                      'Abonnements aux flux favoris',
-                      style: BkoTheme.fontPoppins(
-                        fontSize: 10,
-                        color: BkoTheme.getTextSecondary(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: BkoTheme.getBgSurface(context),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: BkoTheme.goldAccent),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.check_rounded,
-                      color: BkoTheme.getAccent(context),
-                      size: 12,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Suivi',
-                      style: BkoTheme.fontPoppins(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: BkoTheme.getAccent(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        // Saved Episodes & Library Card
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: BkoTheme.getBgSurface(context),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: BkoTheme.getBorderSubtle(context)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: BkoTheme.getBgSurface(context),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: BkoTheme.getBorderSubtle(context)),
-                ),
-                child: Icon(
-                  Icons.bookmark_border_rounded,
-                  color: BkoTheme.getAccent(context),
-                  size: 18,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Épisodes enregistrés',
-                      style: BkoTheme.fontPoppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: BkoTheme.getTextPrimary(context),
-                      ),
-                    ),
-                    Text(
-                      'À écouter et retrouver dans la bibliothèque',
-                      style: BkoTheme.fontPoppins(
-                        fontSize: 10,
-                        color: BkoTheme.getTextSecondary(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.library_music_rounded,
-                color: BkoTheme.getTextSecondary(context),
-                size: 18,
-              ),
-            ],
-          ),
-        ),
-      ],
+          );
+        },
+      ),
     );
   }
 }
