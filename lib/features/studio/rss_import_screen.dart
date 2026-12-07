@@ -9,6 +9,7 @@ import '../../core/widgets/app_back_button.dart';
 import '../../core/widgets/app_header_actions.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
+import '../../core/widgets/bko_toast.dart';
 import '../auth/auth_controller.dart';
 
 class RssImportScreen extends ConsumerStatefulWidget {
@@ -134,15 +135,19 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
       await BkoApi.post('/creator/podcasts/$_selectedPodcastId/rss/sync', {}, token: auth.token);
       if (mounted) {
         BkoHaptics.success();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Demande de synchronisation lancée avec succès.')),
+        BkoToast.showSuccess(
+          context,
+          title: 'Synchronisation lancée',
+          message: 'Votre flux RSS est en cours d’actualisation.',
         );
         await _loadExistingRssFeed(_selectedPodcastId!);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Échec du lancement de la synchronisation.')),
+        BkoToast.showError(
+          context,
+          title: 'Erreur',
+          message: 'Échec du lancement de la synchronisation.',
         );
       }
     } finally {
@@ -159,13 +164,15 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
       if (mounted) {
         BkoHaptics.light();
         final msg = res is Map && res['message'] != null ? res['message'].toString() : 'Statut mis à jour.';
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+        BkoToast.showInfo(context, title: 'Flux RSS', message: msg);
         await _loadExistingRssFeed(_selectedPodcastId!);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Impossible de modifier le statut de synchronisation.')),
+        BkoToast.showError(
+          context,
+          title: 'Erreur',
+          message: 'Impossible de modifier le statut de synchronisation.',
         );
       }
     } finally {
@@ -209,8 +216,8 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent.shade700,
-              foregroundColor: Colors.white,
+              backgroundColor: BkoTheme.getError(ctx),
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
               elevation: 0,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
@@ -230,8 +237,10 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
       await BkoApi.delete('/creator/podcasts/$_selectedPodcastId/rss', token: auth.token);
       if (mounted) {
         BkoHaptics.medium();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Flux RSS déconnecté. Vos épisodes existants sont conservés.')),
+        BkoToast.showInfo(
+          context,
+          title: 'Flux RSS déconnecté',
+          message: 'Vos épisodes existants sont conservés.',
         );
         setState(() {
           _existingFeed = null;
@@ -241,8 +250,10 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Échec de la déconnexion du flux.')),
+        BkoToast.showError(
+          context,
+          title: 'Erreur',
+          message: 'Échec de la déconnexion du flux.',
         );
       }
     } finally {
@@ -420,20 +431,21 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
   Widget build(BuildContext context) {
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
-    final bgSurf = BkoTheme.getBgSurface(context);
-    final bgElevated = BkoTheme.getBgSurfaceElevated(context);
+    final bgObsidian = BkoTheme.getBgObsidian(context);
+    final bgElevated = BkoTheme.getBgSurface(context);
     final borderSub = BkoTheme.getBorderSubtle(context);
 
     return Scaffold(
-      backgroundColor: bgSurf,
+      backgroundColor: bgObsidian,
       appBar: AppBar(
         actions: const [AppHeaderActions()],
-        backgroundColor: bgSurf,
+        backgroundColor: bgObsidian,
         elevation: 0,
+        scrolledUnderElevation: 0,
         leading: const AppBackButton(),
         title: Text(
-          'Gestion du Flux RSS',
-          style: BkoTheme.fontLato(
+          'Gestion du flux RSS',
+          style: BkoTheme.fontPoppins(
             fontSize: 18,
             fontWeight: FontWeight.w800,
             color: textPri,
@@ -447,7 +459,7 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
               ),
             )
           : SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -513,17 +525,17 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
         (feed['importedEpisodes'] is List ? (feed['importedEpisodes'] as List).length : 0);
     final syncRuns = (feed['syncRuns'] is List ? feed['syncRuns'] as List : []);
 
-    Color statusBadgeColor = const Color(0xFF10B981);
+    Color statusBadgeColor = BkoTheme.getSuccess(context);
     String statusLabel = 'FLUX ACTIF';
 
     if (syncStatus == 'RUNNING') {
-      statusBadgeColor = BkoTheme.goldAccent;
+      statusBadgeColor = BkoTheme.getAccent(context);
       statusLabel = 'SYNCHRONISATION EN COURS';
     } else if (!syncEnabled) {
-      statusBadgeColor = const Color(0xFFF59E0B);
+      statusBadgeColor = BkoTheme.getAccent(context);
       statusLabel = 'SYNCHRONISATION EN PAUSE';
     } else if (feed['errorMessage'] != null) {
-      statusBadgeColor = Colors.redAccent.shade400;
+      statusBadgeColor = BkoTheme.getError(context);
       statusLabel = 'ERREUR DE SYNCHRONISATION';
     }
 
@@ -610,8 +622,10 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: feedUrl));
                         BkoHaptics.light();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Lien du flux RSS copié !')),
+                        BkoToast.showInfo(
+                          context,
+                          title: 'Lien copié',
+                          message: 'L’adresse du flux RSS est dans le presse-papiers.',
                         );
                       },
                     ),
@@ -675,7 +689,7 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
                       ? const SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
+                          child: CircularProgressIndicator(strokeWidth: 2, color: BkoTheme.onBrand),
                         )
                       : Text(
                           'SYNCHRONISER',
@@ -708,10 +722,12 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
                         )
                       : Text(
                           syncEnabled ? 'SUSPENDRE' : 'REPRENDRE',
-                          style: BkoTheme.fontLato(
+                          style: BkoTheme.fontPoppins(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
-                            color: syncEnabled ? const Color(0xFFF59E0B) : const Color(0xFF10B981),
+                            color: syncEnabled
+                                ? BkoTheme.getAccent(context)
+                                : BkoTheme.getSuccess(context),
                           ),
                         ),
                 ),
@@ -731,22 +747,24 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
               padding: const EdgeInsets.symmetric(vertical: 12),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: Colors.redAccent.shade700.withValues(alpha: 0.1),
+                color: BkoTheme.getError(context).withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.redAccent.shade700.withValues(alpha: 0.3)),
+                border: Border.all(
+                    color: BkoTheme.getError(context).withValues(alpha: 0.35)),
               ),
               child: _disconnectingFeed
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.redAccent),
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: BkoTheme.getError(context)),
                     )
                   : Text(
                       'DÉCONNECTER LE FLUX RSS',
-                      style: BkoTheme.fontLato(
+                      style: BkoTheme.fontPoppins(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
-                        color: Colors.redAccent.shade200,
+                        color: BkoTheme.getError(context),
                       ),
                     ),
             ),
@@ -820,10 +838,10 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
                                 : IconsaxPlusLinear.refresh_circle,
                         size: 16,
                         color: isSuccess
-                            ? const Color(0xFF10B981)
+                            ? BkoTheme.getSuccess(context)
                             : isFailed
-                                ? Colors.redAccent
-                                : BkoTheme.goldAccent,
+                                ? BkoTheme.getError(context)
+                                : BkoTheme.getAccent(context),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -1109,11 +1127,11 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
                       ),
                       child: Text(
                         'Créer une émission',
-                        style: BkoTheme.fontLato(
+                        style: BkoTheme.fontPoppins(
                           fontSize: 12,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: _targetMode == 'new'
-                              ? BkoTheme.goldAccent
+                              ? BkoTheme.getAccent(context)
                               : textPri,
                         ),
                       ),
@@ -1141,17 +1159,17 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: _targetMode == 'existing'
-                              ? BkoTheme.goldAccent
+                              ? BkoTheme.getAccent(context)
                               : borderSub,
                         ),
                       ),
                       child: Text(
                         'Associer existante',
-                        style: BkoTheme.fontLato(
+                        style: BkoTheme.fontPoppins(
                           fontSize: 12,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: _targetMode == 'existing'
-                              ? BkoTheme.goldAccent
+                              ? BkoTheme.getAccent(context)
                               : textPri,
                         ),
                       ),
@@ -1565,9 +1583,12 @@ class _RssImportScreenState extends ConsumerState<RssImportScreen> {
         const SizedBox(height: 4),
         Text(
           label,
-          style: BkoTheme.fontLato(
-            fontSize: 10,
-            color: active ? BkoTheme.goldAccent : BkoTheme.getTextSecondary(context),
+          style: BkoTheme.fontPoppins(
+            fontSize: 10.5,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            color: active
+                ? BkoTheme.getAccent(context)
+                : BkoTheme.getTextSecondary(context),
           ),
         ),
       ],

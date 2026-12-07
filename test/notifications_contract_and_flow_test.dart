@@ -106,7 +106,77 @@ void main() {
       expect(NotificationDestinationHandler.isValidRoute('/podcasts/culture'), isTrue);
       expect(NotificationDestinationHandler.isValidRoute('/downloads'), isTrue);
       expect(NotificationDestinationHandler.isValidRoute('/notifications'), isTrue);
+      expect(NotificationDestinationHandler.isValidRoute('/studio'), isTrue);
+      expect(NotificationDestinationHandler.isValidRoute('/studio-tarifs'), isTrue);
+      expect(NotificationDestinationHandler.isValidRoute('/studio/podcasts/pod-1'), isTrue);
       expect(NotificationDestinationHandler.isValidRoute('/unknown/route/not/supported'), isFalse);
+    });
+
+    test('normalizeDestination harmonise les alias web vers mobile', () {
+      expect(
+        NotificationDestinationHandler.normalizeDestination('/studio/bookings'),
+        '/studio-tarifs',
+      );
+      expect(
+        NotificationDestinationHandler.normalizeDestination('/creator/podcasts/abc-123'),
+        '/studio/podcasts/abc-123',
+      );
+      expect(
+        NotificationDestinationHandler.normalizeDestination('/shows/bamako-talk'),
+        '/podcasts/bamako-talk',
+      );
+      expect(
+        NotificationDestinationHandler.normalizeDestination('/me/notifications'),
+        '/notifications',
+      );
+    });
+
+    test('resolveForNotification résout actionUrl, metadata et fallback par type', () {
+      final fromMetadata = BkoNotification(
+        id: 'n_meta',
+        type: 'NEW_EPISODE',
+        title: 'Nouvel épisode',
+        metadata: const {
+          'podcastSlug': 'bamako-culture',
+          'episodeSlug': 'ep-42',
+        },
+        createdAt: DateTime(2026, 12, 7),
+      );
+      expect(
+        NotificationDestinationHandler.resolveForNotification(fromMetadata),
+        '/podcasts/bamako-culture/episodes/ep-42',
+      );
+
+      final fromBookingType = BkoNotification(
+        id: 'n_booking',
+        type: 'BOOKING_CONFIRMED',
+        title: 'Réservation confirmée',
+        createdAt: DateTime(2026, 12, 7),
+      );
+      expect(
+        NotificationDestinationHandler.resolveForNotification(fromBookingType),
+        '/studio-tarifs',
+      );
+
+      final fromTeam = BkoNotification(
+        id: 'n_team',
+        type: 'TEAM_MEMBER_ADDED',
+        title: 'Invitation équipe',
+        metadata: const {'podcastId': 'pod-99'},
+        createdAt: DateTime(2026, 12, 7),
+      );
+      expect(
+        NotificationDestinationHandler.resolveForNotification(fromTeam),
+        '/studio/podcasts/pod-99',
+      );
+    });
+
+    test('parseUnreadCount supporte les variantes de réponse serveur', () {
+      expect(UnreadNotificationsNotifier.parseUnreadCount({'unread': 4}), 4);
+      expect(UnreadNotificationsNotifier.parseUnreadCount({'unreadCount': 12}), 12);
+      expect(UnreadNotificationsNotifier.parseUnreadCount({'data': {'count': 7}}), 7);
+      expect(UnreadNotificationsNotifier.parseUnreadCount({'unread': 2500}), 999);
+      expect(UnreadNotificationsNotifier.parseUnreadCount({'other': 'x'}), isNull);
     });
   });
 

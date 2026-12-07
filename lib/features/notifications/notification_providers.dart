@@ -1,11 +1,17 @@
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/network/bko_api.dart';
 import '../../core/services/push_notification_service.dart';
 import '../auth/auth_controller.dart';
 
-class UnreadNotificationsNotifier extends StateNotifier<int> with WidgetsBindingObserver {
+/// Incrémenté à chaque réception de notification push afin que l'écran Notifications
+/// ouvert puisse se rafraîchir automatiquement.
+final notificationsRefreshTickProvider = StateProvider<int>((ref) => 0);
+
+class UnreadNotificationsNotifier extends StateNotifier<int>
+    with WidgetsBindingObserver {
   final Ref ref;
   String? _lastRequestedToken;
   DateTime? _lastFetchTime;
@@ -19,7 +25,8 @@ class UnreadNotificationsNotifier extends StateNotifier<int> with WidgetsBinding
     ref.listen<AuthState>(authProvider, (previous, next) {
       if (!next.isAuthenticated || next.token == null) {
         reset();
-      } else if (previous?.token != next.token || previous?.isAuthenticated != next.isAuthenticated) {
+      } else if (previous?.token != next.token ||
+          previous?.isAuthenticated != next.isAuthenticated) {
         fetchCount();
       }
     });
@@ -28,7 +35,19 @@ class UnreadNotificationsNotifier extends StateNotifier<int> with WidgetsBinding
     PushNotificationService.onForegroundMessageReceived = () {
       if (mounted) {
         fetchCount();
+        ref.read(notificationsRefreshTickProvider.notifier).state++;
       }
+    };
+
+    // Écouter l'ouverture d'un push depuis l'arrière-plan
+    PushNotificationService.onNotificationOpened = (notificationId) {
+      if (!mounted) return;
+      if (notificationId != null && notificationId.isNotEmpty) {
+        _markNotificationReadSilently(notificationId);
+      } else {
+        fetchCount();
+      }
+      ref.read(notificationsRefreshTickProvider.notifier).state++;
     };
 
     // Premier chargement si déjà authentifié
@@ -38,15 +57,28 @@ class UnreadNotificationsNotifier extends StateNotifier<int> with WidgetsBinding
     _setupPeriodicRefresh();
   }
 
+  Future<void> _markNotificationReadSilently(String notificationId) async {
+    final token = ref.read(authProvider).token;
+    if (token == null || token.isEmpty) return;
+    markAsReadLocally(1);
+    try {
+      await BkoApi.post(
+        '/me/notifications/read',
+        {'ids': [notificationId]},
+        token: token,
+      );
+    } catch (_) {}
+    await fetchCount();
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _isAppInForeground = state == AppLifecycleState.resumed;
 
-    // Au retour de l'application au premier plan
     if (_isAppInForeground) {
       final now = DateTime.now();
-      // Rafraîchir si le dernier appel date de plus de 10 secondes
-      if (_lastFetchTime == null || now.difference(_lastFetchTime!).inSeconds > 10) {
+      if (_lastFetchTime == null ||
+          now.difference(_lastFetchTime!).inSeconds > 10) {
         fetchCount();
       }
     }
@@ -55,11 +87,9 @@ class UnreadNotificationsNotifier extends StateNotifier<int> with WidgetsBinding
   void _setupPeriodicRefresh() {
     _periodicTimer?.cancel();
     _periodicTimer = null;
-    // Éviter de programmer des timers périodiques en environnement de test widget
     if (WidgetsBinding.instance.runtimeType != WidgetsFlutterBinding) {
       return;
     }
-    // Interrogation sobre toutes les 60 secondes uniquement si utilisateur connecté et app active
     _periodicTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (_isAppInForeground && mounted) {
         final auth = ref.read(authProvider);
@@ -68,6 +98,22 @@ class UnreadNotificationsNotifier extends StateNotifier<int> with WidgetsBinding
         }
       }
     });
+  }
+
+  /// Extrait un compteur non-lu depuis la réponse API (`/me/notifications/unread-count`).
+  static int? parseUnreadCount(dynamic res) {
+    if (res is num) return res.toInt().clamp(0, 999);
+    if (res is Map) {
+      final direct = res['unread'] ?? res['unreadCount'] ?? res['count'];
+      if (direct is num) return direct.toInt().clamp(0, 999);
+      final data = res['data'];
+      if (data is Map) {
+        final nested =
+            data['unread'] ?? data['unreadCount'] ?? data['count'];
+        if (nested is num) return nested.toInt().clamp(0, 999);
+      }
+    }
+    return null;
   }
 
   Future<void> fetchCount() async {
@@ -83,22 +129,22 @@ class UnreadNotificationsNotifier extends StateNotifier<int> with WidgetsBinding
     _lastFetchTime = DateTime.now();
 
     try {
-      final res = await BkoApi.get('/me/notifications/unread-count', token: currentToken);
+      final res = await BkoApi.get(
+        '/me/notifications/unread-count',
+        token: currentToken,
+      );
 
-      // Protection stricte contre les réponses asynchrones obsolètes :
-      // Si l'utilisateur s'est déconnecté ou a changé de compte entre-temps, abandonner la réponse.
       if (!mounted) return;
       final liveAuth = ref.read(authProvider);
-      if (liveAuth.token != currentToken || _lastRequestedToken != currentToken) {
+      if (liveAuth.token != currentToken ||
+          _lastRequestedToken != currentToken) {
         return;
       }
 
-      if (res is Map) {
-        final count = res['unread'] ?? res['data']?['unread'];
-        if (count is num) {
-          state = count.toInt().clamp(0, 999);
-          return;
-        }
+      final count = parseUnreadCount(res);
+      if (count != null) {
+        state = count;
+        return;
       }
     } catch (_) {
       // Conservation discrète de l'état précédent en cas d'erreur réseau temporaire
@@ -129,10 +175,12 @@ class UnreadNotificationsNotifier extends StateNotifier<int> with WidgetsBinding
     WidgetsBinding.instance.removeObserver(this);
     _periodicTimer?.cancel();
     PushNotificationService.onForegroundMessageReceived = null;
+    PushNotificationService.onNotificationOpened = null;
     super.dispose();
   }
 }
 
-final unreadNotificationsProvider = StateNotifierProvider<UnreadNotificationsNotifier, int>((ref) {
+final unreadNotificationsProvider =
+    StateNotifierProvider<UnreadNotificationsNotifier, int>((ref) {
   return UnreadNotificationsNotifier(ref);
 });

@@ -189,7 +189,7 @@ class _BecomeCreatorScreenState extends ConsumerState<BecomeCreatorScreen> {
                       style: BkoTheme.fontLato(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        color: Colors.black,
+                        color: BkoTheme.onBrand,
                       ),
                     ),
                   ),
@@ -218,7 +218,7 @@ class _BecomeCreatorScreenState extends ConsumerState<BecomeCreatorScreen> {
         backgroundColor: Colors.transparent,
       ),
       body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
         children: [
           // Bannière avantages
           Container(
@@ -413,16 +413,36 @@ class _BecomeCreatorScreenState extends ConsumerState<BecomeCreatorScreen> {
                         color: BkoTheme.getTextPrimary(context),
                       ),
                       decoration: InputDecoration(
-                        hintText: 'Ex: Studio Bamako, Fatou Diarra...',
+                        hintText: 'Ex : Studio Bamako, Fatou Diarra…',
                         filled: true,
                         fillColor: BkoTheme.getBgSurfaceElevated(context),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
                           borderSide: BorderSide(
                               color: BkoTheme.getBorderSubtle(context)),
                         ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: BkoTheme.getAccent(context),
+                            width: 1.5,
+                          ),
+                        ),
+                        errorBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: BkoTheme.getError(context),
+                          ),
+                        ),
+                        focusedErrorBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: BkoTheme.getError(context),
+                            width: 1.5,
+                          ),
+                        ),
                         contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 12),
+                            horizontal: 16, vertical: 14),
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -450,13 +470,33 @@ class _BecomeCreatorScreenState extends ConsumerState<BecomeCreatorScreen> {
                             'De quoi parlent vos émissions ? Quel est votre public ?',
                         filled: true,
                         fillColor: BkoTheme.getBgSurfaceElevated(context),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
                           borderSide: BorderSide(
                               color: BkoTheme.getBorderSubtle(context)),
                         ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: BkoTheme.getAccent(context),
+                            width: 1.5,
+                          ),
+                        ),
+                        errorBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: BkoTheme.getError(context),
+                          ),
+                        ),
+                        focusedErrorBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: BkoTheme.getError(context),
+                            width: 1.5,
+                          ),
+                        ),
                         contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 12),
+                            horizontal: 16, vertical: 14),
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -486,16 +526,36 @@ class _BecomeCreatorScreenState extends ConsumerState<BecomeCreatorScreen> {
                         color: BkoTheme.getTextPrimary(context),
                       ),
                       decoration: InputDecoration(
-                        hintText: 'https://...',
+                        hintText: 'https://…',
                         filled: true,
                         fillColor: BkoTheme.getBgSurfaceElevated(context),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
                           borderSide: BorderSide(
                               color: BkoTheme.getBorderSubtle(context)),
                         ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: BkoTheme.getAccent(context),
+                            width: 1.5,
+                          ),
+                        ),
+                        errorBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: BkoTheme.getError(context),
+                          ),
+                        ),
+                        focusedErrorBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: BkoTheme.getError(context),
+                            width: 1.5,
+                          ),
+                        ),
                         contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 12),
+                            horizontal: 16, vertical: 14),
                       ),
                     ),
                     const SizedBox(height: 20),
@@ -510,10 +570,10 @@ class _BecomeCreatorScreenState extends ConsumerState<BecomeCreatorScreen> {
                       onTap: _isSubmitting ? null : _handleSubmit,
                       child: Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        height: 50,
                         decoration: BoxDecoration(
                           color: BkoTheme.goldAccent,
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(14),
                         ),
                         child: Center(
                           child: _isSubmitting
@@ -522,16 +582,16 @@ class _BecomeCreatorScreenState extends ConsumerState<BecomeCreatorScreen> {
                                   height: 18,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    valueColor:
-                                        AlwaysStoppedAnimation(Colors.black),
+                                    valueColor: AlwaysStoppedAnimation(
+                                        BkoTheme.onBrand),
                                   ),
                                 )
                               : Text(
                                   'Activer mon profil créateur',
-                                  style: BkoTheme.fontLato(
+                                  style: BkoTheme.fontPoppins(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w700,
-                                    color: Colors.black,
+                                    color: BkoTheme.onBrand,
                                   ),
                                 ),
                         ),

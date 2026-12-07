@@ -275,8 +275,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent.shade700,
-              foregroundColor: Colors.white,
+              backgroundColor: BkoTheme.getError(context),
+              foregroundColor: Theme.of(context).colorScheme.onError,
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -341,9 +341,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
       });
     }
 
-    // Gestion unifiée de la destination
-    if (notif.link != null && notif.link!.isNotEmpty) {
-      await NotificationDestinationHandler.navigate(context, notif.link, ref: ref);
+    // Gestion unifiée de la destination (actionUrl, link, metadata ou type)
+    final destination = NotificationDestinationHandler.resolveForNotification(notif);
+    if (destination != null && destination.isNotEmpty) {
+      await NotificationDestinationHandler.navigate(context, destination, ref: ref);
     }
   }
 
@@ -363,11 +364,31 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
 
   @override
   Widget build(BuildContext context) {
+    // Rafraîchit automatiquement la liste lorsqu'une notification push arrive
+    ref.listen<int>(notificationsRefreshTickProvider, (previous, next) {
+      if (previous != next && mounted) {
+        _fetch(isRefresh: true);
+      }
+    });
+
+    // Recharge automatiquement lors d'une connexion / déconnexion
+    ref.listen<AuthState>(authProvider, (previous, next) {
+      if (previous?.token != next.token ||
+          previous?.isAuthenticated != next.isAuthenticated) {
+        if (mounted) {
+          _fetch(isRefresh: false);
+        }
+      }
+    });
+
     final auth = ref.watch(authProvider);
     final unreadCount = ref.watch(unreadNotificationsProvider);
+    final localUnreadCount = _notifications.where((n) => !n.isRead).length;
+    final effectiveUnread = unreadCount > 0 ? unreadCount : localUnreadCount;
 
     final bgObsidian = BkoTheme.getBgObsidian(context);
     final textPri = BkoTheme.getTextPrimary(context);
+    final errorColor = BkoTheme.getError(context);
 
     final bottomPadding = 120.0 + MediaQuery.paddingOf(context).bottom;
 
@@ -389,77 +410,17 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
         ),
         actions: [
           const AppHeaderActions(),
-          if (auth.isAuthenticated && _notifications.isNotEmpty) ...[
-            if (unreadCount > 0)
-              BkoBounceable(
-                onTap: _markAllRead,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  margin: const EdgeInsets.only(right: 8),
-                  decoration: BoxDecoration(
-                    color: BkoTheme.goldAccent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: BkoTheme.goldAccent.withValues(alpha: 0.35),
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        IconsaxPlusLinear.tick_circle,
-                        size: 14,
-                        color: BkoTheme.getAccent(context),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'Tout lire ($unreadCount)',
-                        style: BkoTheme.fontPoppins(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: BkoTheme.getAccent(context),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+          if (auth.isAuthenticated && _notifications.isNotEmpty)
+            IconButton(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              tooltip: 'Tout effacer',
+              icon: Icon(
+                IconsaxPlusLinear.trash,
+                size: 20,
+                color: errorColor,
               ),
-            BkoBounceable(
-              onTap: _clearAllNotifications,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                margin: const EdgeInsets.only(right: 14),
-                decoration: BoxDecoration(
-                  color: Colors.redAccent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: Colors.redAccent.withValues(alpha: 0.35),
-                    width: 1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      IconsaxPlusLinear.trash,
-                      size: 14,
-                      color: Colors.redAccent,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      'Tout effacer',
-                      style: BkoTheme.fontPoppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.redAccent,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              onPressed: _clearAllNotifications,
             ),
-          ],
         ],
       ),
       body: Builder(
@@ -484,8 +445,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
 
           return Column(
             children: [
-              // 1. Barre de filtres par puces (Toutes / Non lues)
-              _buildFilterChips(unreadCount),
+              // 1. Barre de filtres par puces (Toutes / Non lues) + Tout marquer comme lu
+              _buildFilterChips(effectiveUnread),
 
               // 2. Liste de notifications groupées
               Expanded(
@@ -505,46 +466,88 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
     );
   }
 
-  /// Puces de filtrage (Toutes / Non lues)
+  /// Puces de filtrage (Toutes / Non lues) et action « Tout marquer comme lu »
   Widget _buildFilterChips(int unreadCount) {
     final border = BkoTheme.getBorderSubtle(context);
     final surface = BkoTheme.getBgSurfaceElevated(context);
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
+    final accent = BkoTheme.getAccent(context);
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Puce Toutes
-          _buildFilterChip(
-            label: 'Toutes (${_notifications.length})',
-            isSelected: _activeFilter == 0,
-            onTap: () {
-              BkoHaptics.light();
-              setState(() => _activeFilter = 0);
-            },
-            surface: surface,
-            border: border,
-            textPri: textPri,
-            textSec: textSec,
-          ),
-          const SizedBox(width: 8),
+          Row(
+            children: [
+              // Puce Toutes
+              _buildFilterChip(
+                label: 'Toutes (${_notifications.length})',
+                isSelected: _activeFilter == 0,
+                onTap: () {
+                  BkoHaptics.light();
+                  setState(() => _activeFilter = 0);
+                },
+                surface: surface,
+                border: border,
+                textPri: textPri,
+                textSec: textSec,
+              ),
+              const SizedBox(width: 8),
 
-          // Puce Non lues
-          _buildFilterChip(
-            label: unreadCount > 0 ? 'Non lues ($unreadCount)' : 'Non lues',
-            isSelected: _activeFilter == 1,
-            badgeCount: unreadCount,
-            onTap: () {
-              BkoHaptics.light();
-              setState(() => _activeFilter = 1);
-            },
-            surface: surface,
-            border: border,
-            textPri: textPri,
-            textSec: textSec,
+              // Puce Non lues
+              _buildFilterChip(
+                label: unreadCount > 0 ? 'Non lues ($unreadCount)' : 'Non lues',
+                isSelected: _activeFilter == 1,
+                badgeCount: unreadCount,
+                onTap: () {
+                  BkoHaptics.light();
+                  setState(() => _activeFilter = 1);
+                },
+                surface: surface,
+                border: border,
+                textPri: textPri,
+                textSec: textSec,
+              ),
+            ],
           ),
+          if (unreadCount > 0) ...[
+            const SizedBox(height: 10),
+            BkoBounceable(
+              onTap: _markAllRead,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: accent.withValues(alpha: 0.35),
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      IconsaxPlusLinear.tick_circle,
+                      size: 15,
+                      color: accent,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Tout marquer comme lu ($unreadCount)',
+                      style: BkoTheme.fontPoppins(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -560,6 +563,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
     required Color textSec,
     int badgeCount = 0,
   }) {
+    final activeBg = BkoTheme.getActivePillBg(context);
+    final activeText = BkoTheme.getActivePillText(context);
+
     return BkoBounceable(
       onTap: onTap,
       child: AnimatedContainer(
@@ -567,10 +573,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
         curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
-          color: isSelected ? BkoTheme.goldAccent.withValues(alpha: 0.15) : surface,
+          color: isSelected ? activeBg : surface,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected ? BkoTheme.goldAccent : border,
+            color: isSelected ? activeBg : border,
             width: isSelected ? 1.2 : 1.0,
           ),
         ),
@@ -582,7 +588,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
               style: BkoTheme.fontPoppins(
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                color: isSelected ? BkoTheme.goldAccent : textSec,
+                color: isSelected ? activeText : textSec,
               ),
             ),
           ],
@@ -726,15 +732,15 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
               alignment: Alignment.centerRight,
               padding: const EdgeInsets.only(right: 20),
               decoration: BoxDecoration(
-                color: Colors.redAccent.shade700,
+                color: BkoTheme.getError(context),
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     IconsaxPlusLinear.trash,
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onError,
                     size: 19,
                   ),
                   const SizedBox(width: 6),
@@ -743,7 +749,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                     style: BkoTheme.fontPoppins(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: Colors.white,
+                      color: Theme.of(context).colorScheme.onError,
                     ),
                   ),
                 ],
@@ -761,9 +767,14 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
     final textSec = BkoTheme.getTextSecondary(context);
     final surface = BkoTheme.getBgSurfaceElevated(context);
     final border = BkoTheme.getBorderSubtle(context);
+    final accent = BkoTheme.getAccent(context);
 
     final isUnread = !notif.isRead;
-    final iconData = _iconForType(notif.type);
+    final meta = NotificationCategoryMeta.forType(context, notif.type);
+    final destination = NotificationDestinationHandler.resolveForNotification(notif);
+    final hasDestination = destination != null && destination.isNotEmpty;
+    final ctaLabel = notif.actionLabel ??
+        (hasDestination && isUnread ? meta.defaultActionLabel : null);
 
     return BkoBounceable(
       onTap: () => _onNotificationTap(notif),
@@ -773,7 +784,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
           color: isUnread ? surface : surface.withValues(alpha: 0.65),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isUnread ? BkoTheme.goldAccent.withValues(alpha: 0.45) : border,
+            color: isUnread ? accent.withValues(alpha: 0.45) : border,
             width: isUnread ? 1.2 : 1.0,
           ),
         ),
@@ -787,20 +798,20 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: isUnread
-                    ? BkoTheme.goldAccent.withValues(alpha: 0.15)
+                    ? meta.color.withValues(alpha: 0.15)
                     : BkoTheme.getBgSurface(context),
                 border: Border.all(
                   color: isUnread
-                      ? BkoTheme.goldAccent.withValues(alpha: 0.4)
+                      ? meta.color.withValues(alpha: 0.4)
                       : border,
                   width: 1,
                 ),
               ),
               child: Center(
                 child: Icon(
-                  iconData,
+                  meta.icon,
                   size: 19,
-                  color: isUnread ? BkoTheme.goldAccent : textSec,
+                  color: isUnread ? meta.color : textSec,
                 ),
               ),
             ),
@@ -812,21 +823,19 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Expanded(
-                        child: Text(
-                          notif.title,
-                          style: BkoTheme.fontPoppins(
-                            fontSize: 13.5,
-                            fontWeight: isUnread ? FontWeight.w700 : FontWeight.w600,
-                            color: textPri,
-                            height: 1.3,
-                          ),
+                      Text(
+                        meta.label.toUpperCase(),
+                        style: BkoTheme.fontPoppins(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.7,
+                          color: isUnread ? meta.color : textSec.withValues(alpha: 0.75),
                         ),
                       ),
-                      if (isUnread) ...[
-                        const SizedBox(width: 6),
+                      const Spacer(),
+                      if (isUnread)
                         Container(
                           width: 8,
                           height: 8,
@@ -835,8 +844,17 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                             color: BkoTheme.goldAccent,
                           ),
                         ),
-                      ],
                     ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    notif.title,
+                    style: BkoTheme.fontPoppins(
+                      fontSize: 13.5,
+                      fontWeight: isUnread ? FontWeight.w700 : FontWeight.w600,
+                      color: textPri,
+                      height: 1.3,
+                    ),
                   ),
                   if (notif.body != null && notif.body!.trim().isNotEmpty) ...[
                     const SizedBox(height: 4),
@@ -851,7 +869,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                       ),
                     ),
                   ],
-                  if (notif.actionLabel != null && notif.link != null && notif.link!.isNotEmpty) ...[
+                  if (ctaLabel != null && hasDestination) ...[
                     const SizedBox(height: 8),
                     BkoBounceable(
                       onTap: () => _onNotificationTap(notif),
@@ -865,18 +883,18 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              notif.actionLabel!,
+                              ctaLabel,
                               style: BkoTheme.fontPoppins(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
-                                color: Colors.black,
+                                color: BkoTheme.onBrand,
                               ),
                             ),
                             const SizedBox(width: 5),
                             const Icon(
                               IconsaxPlusLinear.arrow_right_3,
                               size: 13,
-                              color: Colors.black,
+                              color: BkoTheme.onBrand,
                             ),
                           ],
                         ),
@@ -907,7 +925,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: BkoTheme.goldAccent.withValues(alpha: 0.12),
+                            color: accent.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
@@ -916,7 +934,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                               fontSize: 9,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.5,
-                              color: BkoTheme.getAccent(context),
+                              color: accent,
                             ),
                           ),
                         ),
@@ -933,12 +951,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                         ),
                         onPressed: () => _deleteNotification(notif),
                       ),
-                      if (notif.link != null && notif.link!.isNotEmpty) ...[
+                      if (hasDestination) ...[
                         const SizedBox(width: 4),
                         Icon(
                           IconsaxPlusLinear.arrow_right_3,
                           size: 14,
-                          color: isUnread ? BkoTheme.goldAccent : textSec.withValues(alpha: 0.6),
+                          color: isUnread ? accent : textSec.withValues(alpha: 0.6),
                         ),
                       ],
                     ],
@@ -950,26 +968,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
         ),
       ),
     );
-  }
-
-  IconData _iconForType(String type) {
-    switch (type.toUpperCase()) {
-      case 'NEW_EPISODE':
-        return IconsaxPlusLinear.microphone_2;
-      case 'CAMPAIGN':
-      case 'PROMOTION':
-        return IconsaxPlusLinear.notification_bing;
-      case 'FAVORITE':
-      case 'LIKE':
-        return IconsaxPlusLinear.heart;
-      case 'PLAYLIST':
-        return IconsaxPlusLinear.music_playlist;
-      case 'STUDIO':
-        return IconsaxPlusLinear.video_play;
-      case 'SYSTEM':
-      default:
-        return IconsaxPlusLinear.notification;
-    }
   }
 
   Widget _buildEmptyState(BuildContext context, {required bool isFiltered}) {
@@ -1055,7 +1053,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                       Icon(
                         isFiltered ? IconsaxPlusLinear.refresh : IconsaxPlusLinear.discover,
                         size: 16,
-                        color: Colors.black,
+                        color: BkoTheme.onBrand,
                       ),
                       const SizedBox(width: 8),
                       Text(
@@ -1063,7 +1061,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                         style: BkoTheme.fontPoppins(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
-                          color: Colors.black,
+                          color: BkoTheme.onBrand,
                         ),
                       ),
                     ],
@@ -1101,14 +1099,14 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                 height: 52,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.red.withValues(alpha: 0.12),
-                  border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
+                  color: BkoTheme.getError(context).withValues(alpha: 0.12),
+                  border: Border.all(color: BkoTheme.getError(context).withValues(alpha: 0.3)),
                 ),
-                child: const Center(
+                child: Center(
                   child: Icon(
                     IconsaxPlusLinear.warning_2,
                     size: 24,
-                    color: Colors.redAccent,
+                    color: BkoTheme.getError(context),
                   ),
                 ),
               ),
@@ -1151,7 +1149,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                     style: BkoTheme.fontPoppins(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
-                      color: Colors.black,
+                      color: BkoTheme.onBrand,
                     ),
                   ),
                 ),
@@ -1233,7 +1231,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                       style: BkoTheme.fontPoppins(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
-                        color: Colors.black,
+                        color: BkoTheme.onBrand,
                       ),
                     ),
                   ),

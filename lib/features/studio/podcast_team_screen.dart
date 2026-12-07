@@ -9,7 +9,9 @@ import '../../core/widgets/app_back_button.dart';
 import '../../core/widgets/app_header_actions.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
+import '../../core/widgets/bko_toast.dart';
 import '../auth/auth_controller.dart';
+import 'widgets/studio_ui.dart';
 
 class PodcastTeamScreen extends ConsumerStatefulWidget {
   final String podcastId;
@@ -215,8 +217,10 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
       );
       if (mounted) {
         BkoHaptics.success();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Rôle mis à jour : ${_roleLabel(selected)}')),
+        BkoToast.showSuccess(
+          context,
+          title: 'Rôle mis à jour',
+          message: 'Nouveau rôle : ${_roleLabel(selected)}.',
         );
         _loadAll();
       }
@@ -225,8 +229,7 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
         final msg = e is ApiException
             ? e.message
             : 'Impossible de modifier le rôle de ce membre.';
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(msg)));
+        BkoToast.showError(context, title: 'Erreur', message: msg);
       }
     }
   }
@@ -235,41 +238,54 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
       ValueChanged<String> onChanged) {
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
+    final accent = BkoTheme.getAccent(context);
+    final borderSub = BkoTheme.getBorderSubtle(context);
     final isSelected = value == current;
 
-    return InkWell(
-      onTap: () => onChanged(value),
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+    return BkoBounceable(
+      onTap: () {
+        BkoHaptics.select();
+        onChanged(value);
+      },
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? BkoTheme.goldAccent.withValues(alpha: 0.12)
+              : BkoTheme.getBgSurface(context),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? accent : borderSub,
+            width: isSelected ? 1.5 : 1,
+          ),
+        ),
         child: Row(
           children: [
-            // ignore: deprecated_member_use
-            Radio<String>(
-              value: value,
-              groupValue: current,
-              activeColor: BkoTheme.goldAccent,
-              onChanged: (v) {
-                if (v != null) onChanged(v);
-              },
+            Icon(
+              isSelected
+                  ? IconsaxPlusBold.tick_circle
+                  : IconsaxPlusLinear.record,
+              size: 18,
+              color: isSelected ? accent : textSec,
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     title,
-                    style: BkoTheme.fontLato(
-                      fontSize: 14,
+                    style: BkoTheme.fontPoppins(
+                      fontSize: 13.5,
                       fontWeight:
-                          isSelected ? FontWeight.w800 : FontWeight.w600,
+                          isSelected ? FontWeight.w700 : FontWeight.w600,
                       color: textPri,
                     ),
                   ),
                   Text(
                     subtitle,
-                    style: BkoTheme.fontLato(fontSize: 11.5, color: textSec),
+                    style: BkoTheme.fontPoppins(fontSize: 11.5, color: textSec),
                   ),
                 ],
               ),
@@ -313,8 +329,8 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent.shade700,
-              foregroundColor: Colors.white,
+              backgroundColor: BkoTheme.getError(ctx),
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
               elevation: 0,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10)),
@@ -338,8 +354,10 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
       );
       if (mounted) {
         BkoHaptics.medium();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Membre retiré de l\'émission.')),
+        BkoToast.showInfo(
+          context,
+          title: 'Membre retiré',
+          message: 'Ce collaborateur a été retiré de l’émission.',
         );
         _loadAll();
       }
@@ -348,8 +366,7 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
         final msg = e is ApiException
             ? e.message
             : 'Impossible de retirer ce membre.';
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(msg)));
+        BkoToast.showError(context, title: 'Erreur', message: msg);
       }
     }
   }
@@ -365,8 +382,10 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
       );
       if (mounted) {
         BkoHaptics.light();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Invitation révoquée avec succès.')),
+        BkoToast.showSuccess(
+          context,
+          title: 'Invitation révoquée',
+          message: 'L’invitation a été annulée.',
         );
         _loadAll();
       }
@@ -375,8 +394,7 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
         final msg = e is ApiException
             ? e.message
             : 'Impossible de révoquer cette invitation.';
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(msg)));
+        BkoToast.showError(context, title: 'Erreur', message: msg);
       }
     }
   }
@@ -415,30 +433,35 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
   Widget build(BuildContext context) {
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
+    final bgObsidian = BkoTheme.getBgObsidian(context);
     final bgSurf = BkoTheme.getBgSurface(context);
     final bgElevated = BkoTheme.getBgSurfaceElevated(context);
     final borderSub = BkoTheme.getBorderSubtle(context);
+    final accent = BkoTheme.getAccent(context);
+    final errorColor = BkoTheme.getError(context);
 
     return Scaffold(
-      backgroundColor: bgSurf,
+      backgroundColor: bgObsidian,
       appBar: AppBar(
-        backgroundColor: bgSurf,
+        backgroundColor: bgObsidian,
         elevation: 0,
+        scrolledUnderElevation: 0,
         leading: const AppBackButton(),
         actions: const [AppHeaderActions()],
         title: Text(
           'Équipe de l’émission',
-          style: BkoTheme.fontLato(
+          style: BkoTheme.fontPoppins(
               fontSize: 18, fontWeight: FontWeight.w800, color: textPri),
         ),
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: BkoTheme.goldAccent,
-          indicatorWeight: 3,
-          labelColor: BkoTheme.goldAccent,
+          indicatorColor: accent,
+          indicatorWeight: 2.5,
+          labelColor: accent,
           unselectedLabelColor: textSec,
+          dividerColor: borderSub,
           labelStyle:
-              BkoTheme.fontLato(fontSize: 13, fontWeight: FontWeight.w800),
+              BkoTheme.fontPoppins(fontSize: 13, fontWeight: FontWeight.w700),
           tabs: [
             Tab(text: 'Membres actifs (${_members.length})'),
             Tab(text: 'Invitations (${_invitations.length})'),
@@ -670,17 +693,17 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
                                             ],
                                           ),
                                         ),
-                                        const PopupMenuItem(
+                                        PopupMenuItem(
                                           value: 'remove',
                                           child: Row(
                                             children: [
                                               Icon(IconsaxPlusLinear.trash,
                                                   size: 16,
-                                                  color: Colors.redAccent),
-                                              SizedBox(width: 8),
+                                                  color: errorColor),
+                                              const SizedBox(width: 8),
                                               Text('Retirer de l’équipe',
                                                   style: TextStyle(
-                                                      color: Colors.redAccent)),
+                                                      color: errorColor)),
                                             ],
                                           ),
                                         ),
@@ -806,17 +829,17 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
                                                       horizontal: 6,
                                                       vertical: 2),
                                               decoration: BoxDecoration(
-                                                color: Colors.amber
-                                                    .withValues(alpha: 0.15),
+                                                color: accent
+                                                    .withValues(alpha: 0.14),
                                                 borderRadius:
                                                     BorderRadius.circular(4),
                                               ),
                                               child: Text(
                                                 'En attente',
-                                                style: BkoTheme.fontLato(
+                                                style: BkoTheme.fontPoppins(
                                                   fontSize: 10,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: Colors.amber,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: accent,
                                                 ),
                                               ),
                                             ),
@@ -827,8 +850,8 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
                                   ),
                                   if (_canManageTeam)
                                     IconButton(
-                                      icon: const Icon(IconsaxPlusLinear.close_circle,
-                                          size: 18, color: Colors.redAccent),
+                                      icon: Icon(IconsaxPlusLinear.close_circle,
+                                          size: 18, color: errorColor),
                                       tooltip: 'Révoquer',
                                       onPressed: () =>
                                           _revokeInvitation(invId),
@@ -942,11 +965,10 @@ class _AddDirectMemberSheetState extends ConsumerState<_AddDirectMemberSheet> {
       if (mounted) {
         BkoHaptics.success();
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-                '${_selectedUser!['fullName']} a été ajouté(e) directement avec succès.'),
-          ),
+        BkoToast.showSuccess(
+          context,
+          title: 'Membre ajouté',
+          message: '${_selectedUser!['fullName']} a rejoint l’équipe.',
         );
         widget.onAdded();
       }
@@ -986,18 +1008,22 @@ class _AddDirectMemberSheetState extends ConsumerState<_AddDirectMemberSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const StudioSheetHandle(),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Ajouter directement un membre',
-                  style: BkoTheme.fontLato(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: textPri),
+                Expanded(
+                  child: Text(
+                    'Ajouter directement un membre',
+                    style: BkoTheme.fontPoppins(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: textPri),
+                  ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close),
+                  icon: Icon(IconsaxPlusLinear.close_circle,
+                      color: textSec, size: 22),
                   onPressed: () => Navigator.pop(context),
                 ),
               ],
@@ -1019,15 +1045,9 @@ class _AddDirectMemberSheetState extends ConsumerState<_AddDirectMemberSheet> {
             ),
             const SizedBox(height: 16),
             if (_error != null) ...[
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.redAccent.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(_error!,
-                    style: BkoTheme.fontLato(
-                        fontSize: 12, color: Colors.redAccent)),
+              StudioAlertBanner(
+                message: _error!,
+                tone: StudioBadgeTone.error,
               ),
               const SizedBox(height: 12),
             ],
@@ -1088,19 +1108,19 @@ class _AddDirectMemberSheetState extends ConsumerState<_AddDirectMemberSheet> {
                           BkoTheme.goldAccent.withValues(alpha: 0.15),
                       title: Text(
                         '${u['fullName'] ?? u['email']}',
-                        style: BkoTheme.fontLato(
+                        style: BkoTheme.fontPoppins(
                           fontSize: 13,
                           fontWeight:
-                              isChosen ? FontWeight.w800 : FontWeight.w600,
-                          color: isChosen ? BkoTheme.goldAccent : textPri,
+                              isChosen ? FontWeight.w700 : FontWeight.w500,
+                          color: isChosen ? BkoTheme.getAccent(context) : textPri,
                         ),
                       ),
                       subtitle: Text(
                         '${u['email'] ?? ''}',
-                        style: BkoTheme.fontLato(fontSize: 11.5, color: textSec),
+                        style: BkoTheme.fontPoppins(fontSize: 11.5, color: textSec),
                       ),
                       trailing: isChosen
-                          ? Icon(Icons.check_circle,
+                          ? Icon(IconsaxPlusBold.tick_circle,
                               color: BkoTheme.getAccent(context), size: 18)
                           : null,
                       onTap: () {
@@ -1200,10 +1220,10 @@ class _AddDirectMemberSheetState extends ConsumerState<_AddDirectMemberSheet> {
           children: [
             Icon(
               isSelected
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_unchecked,
+                  ? IconsaxPlusBold.tick_circle
+                  : IconsaxPlusLinear.record,
               size: 18,
-              color: isSelected ? BkoTheme.goldAccent : textSec,
+              color: isSelected ? BkoTheme.getAccent(context) : textSec,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1289,8 +1309,10 @@ class _InviteExternalMemberSheetState
       if (mounted) {
         BkoHaptics.success();
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Invitation envoyée par e-mail à $email.')),
+        BkoToast.showSuccess(
+          context,
+          title: 'Invitation envoyée',
+          message: 'Un e-mail d’invitation a été envoyé à $email.',
         );
         widget.onInvited();
       }
@@ -1330,18 +1352,22 @@ class _InviteExternalMemberSheetState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const StudioSheetHandle(),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Inviter un collaborateur externe',
-                  style: BkoTheme.fontLato(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: textPri),
+                Expanded(
+                  child: Text(
+                    'Inviter un collaborateur externe',
+                    style: BkoTheme.fontPoppins(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: textPri),
+                  ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close),
+                  icon: Icon(IconsaxPlusLinear.close_circle,
+                      color: textSec, size: 22),
                   onPressed: () => Navigator.pop(context),
                 ),
               ],
@@ -1361,15 +1387,9 @@ class _InviteExternalMemberSheetState
             ),
             const SizedBox(height: 16),
             if (_error != null) ...[
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.redAccent.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(_error!,
-                    style: BkoTheme.fontLato(
-                        fontSize: 12, color: Colors.redAccent)),
+              StudioAlertBanner(
+                message: _error!,
+                tone: StudioBadgeTone.error,
               ),
               const SizedBox(height: 12),
             ],

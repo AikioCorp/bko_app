@@ -7,6 +7,7 @@ import '../../core/network/bko_api.dart';
 import '../../core/theme/bko_theme.dart';
 import '../../core/utils/youtube_url_parser.dart';
 import '../../core/widgets/app_back_button.dart';
+import '../../core/widgets/app_header_actions.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../auth/auth_controller.dart';
@@ -749,16 +750,18 @@ class _YoutubeChannelImportScreenState
 
   Color _getSyncStatusColor(String rawStatus, bool isSyncEnabled) {
     final upper = rawStatus.toUpperCase();
-    if (upper == 'ERROR' || upper == 'FAILED') return BkoTheme.errorColor;
+    if (upper == 'ERROR' || upper == 'FAILED') return BkoTheme.getError(context);
     if (upper == 'PENDING' ||
         upper == 'QUEUED' ||
         upper == 'SYNCING' ||
         upper == 'RUNNING' ||
         upper == 'PARTIAL') {
-      return BkoTheme.goldAccent;
+      return BkoTheme.getAccent(context);
     }
-    if (!isSyncEnabled || upper == 'PAUSED') return Colors.grey;
-    return BkoTheme.successColor;
+    if (!isSyncEnabled || upper == 'PAUSED') {
+      return BkoTheme.getTextSecondary(context);
+    }
+    return BkoTheme.getSuccess(context);
   }
 
   String _formatRunStatusLabel(String rawStatus) {
@@ -782,16 +785,16 @@ class _YoutubeChannelImportScreenState
   @override
   Widget build(BuildContext context) {
     final bgObsidian = BkoTheme.getBgObsidian(context);
-    final bgSurface = BkoTheme.getBgSurface(context);
     final textPri = BkoTheme.getTextPrimary(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
       backgroundColor: bgObsidian,
       appBar: AppBar(
-        backgroundColor: bgSurface,
+        backgroundColor: bgObsidian,
         elevation: 0,
         scrolledUnderElevation: 0,
+        actions: const [AppHeaderActions()],
         leading: AppBackButton(
           fallbackLocation: '/studio',
           onPressed: _step > 1
@@ -809,23 +812,24 @@ class _YoutubeChannelImportScreenState
                       ? 'Archives de la chaîne'
                       : 'Sélection des vidéos')
                   : 'Paramètres d’import',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
+          style: BkoTheme.fontPoppins(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
             color: textPri,
           ),
         ),
-        centerTitle: true,
+        centerTitle: false,
       ),
       body: _loadingPodcasts || _loadingStatus
           ? const Center(
-              child: CircularProgressIndicator(color: BkoTheme.goldAccent),
+              child: CircularProgressIndicator.adaptive(
+                valueColor: AlwaysStoppedAnimation(BkoTheme.goldAccent),
+              ),
             )
           : SafeArea(
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1632,11 +1636,11 @@ class _YoutubeChannelImportScreenState
                     ),
                     child: Text(
                       'Créer une émission',
-                      style: TextStyle(
+                      style: BkoTheme.fontPoppins(
                         fontSize: 12,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: _targetMode == 'new'
-                            ? BkoTheme.goldAccent
+                            ? BkoTheme.getAccent(context)
                             : textPri,
                       ),
                     ),
@@ -1664,17 +1668,17 @@ class _YoutubeChannelImportScreenState
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: _targetMode == 'existing'
-                            ? BkoTheme.goldAccent
+                            ? BkoTheme.getAccent(context)
                             : borderSub,
                       ),
                     ),
                     child: Text(
                       'Associer existante',
-                      style: TextStyle(
+                      style: BkoTheme.fontPoppins(
                         fontSize: 12,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: _targetMode == 'existing'
-                            ? BkoTheme.goldAccent
+                            ? BkoTheme.getAccent(context)
                             : textPri,
                       ),
                     ),
@@ -2053,12 +2057,13 @@ class _YoutubeChannelImportScreenState
                                   ),
                                 ),
                                 if (isImported)
-                                  _buildBadge('Déjà importé', Colors.grey),
+                                  _buildBadge('Déjà importé', textSec),
                                 if (isShort)
-                                  _buildBadge('Short', BkoTheme.goldAccent),
+                                  _buildBadge(
+                                      'Short', BkoTheme.getAccent(context)),
                                 if (isEmbedBlocked)
                                   _buildBadge('Intégration désactivée',
-                                      BkoTheme.errorColor),
+                                      BkoTheme.getError(context)),
                               ],
                             ),
                           ],

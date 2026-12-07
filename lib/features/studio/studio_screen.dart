@@ -1,17 +1,18 @@
-import '../../core/widgets/app_header_actions.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import '../../core/network/bko_api.dart';
 import '../../core/theme/bko_theme.dart';
 import '../../core/widgets/app_back_button.dart';
+import '../../core/widgets/app_header_actions.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_modal.dart';
+import 'widgets/studio_ui.dart';
 
 class StudioScreen extends ConsumerStatefulWidget {
   const StudioScreen({super.key});
@@ -77,89 +78,106 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
     }
   }
 
+  String _initialFor(AuthState auth) {
+    final display = _profile?['displayName']?.toString().trim();
+    if (display != null && display.isNotEmpty) {
+      return display.characters.first.toUpperCase();
+    }
+    final full = auth.user?['fullName']?.toString().trim();
+    if (full != null && full.isNotEmpty) {
+      return full.characters.first.toUpperCase();
+    }
+    return 'C';
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
-    final bgSurf = BkoTheme.getBgSurface(context);
-    final bgElevated = BkoTheme.getBgSurfaceElevated(context);
+    final bgObsidian = BkoTheme.getBgObsidian(context);
+    final bgSurface = BkoTheme.getBgSurface(context);
     final borderSub = BkoTheme.getBorderSubtle(context);
+    final accent = BkoTheme.getAccent(context);
 
     if (!auth.isAuthenticated) {
       return Scaffold(
-        backgroundColor: bgSurf,
+        backgroundColor: bgObsidian,
         appBar: AppBar(
-        actions: const [AppHeaderActions()],
-          backgroundColor: bgSurf,
+          actions: const [AppHeaderActions()],
+          backgroundColor: bgObsidian,
           elevation: 0,
+          scrolledUnderElevation: 0,
           leading: const AppBackButton(),
           title: Text(
             'Studio Créateur',
-            style: BkoTheme.fontLato(
-                fontSize: 18, fontWeight: FontWeight.w800, color: textPri),
+            style: BkoTheme.fontPoppins(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: textPri,
+            ),
           ),
         ),
         body: Center(
           child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(IconsaxPlusLinear.microphone_2,
-                    size: 56, color: BkoTheme.getAccent(context)),
-                const SizedBox(height: 16),
-                Text(
-                  'Rejoignez le Studio Bko',
-                  style: BkoTheme.fontLato(
-                      fontSize: 20,
+            padding: const EdgeInsets.all(20),
+            child: StudioCard(
+              padding: const EdgeInsets.all(24),
+              radius: 22,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: BkoTheme.goldAccent.withValues(alpha: 0.14),
+                      border: Border.all(color: accent.withValues(alpha: 0.35)),
+                    ),
+                    child: Center(
+                      child: Icon(
+                        IconsaxPlusLinear.microphone_2,
+                        size: 30,
+                        color: accent,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Rejoignez le Studio',
+                    style: BkoTheme.fontPoppins(
+                      fontSize: 19,
                       fontWeight: FontWeight.w800,
-                      color: textPri),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Publiez vos émissions audio et vidéo, importez vos flux RSS et suivez vos statistiques en direct.',
-                  textAlign: TextAlign.center,
-                  style: BkoTheme.fontLato(
-                      fontSize: 13, color: textSec, height: 1.4),
-                ),
-                const SizedBox(height: 24),
-                BkoBounceable(
-                  onTap: () {
-                    BkoHaptics.light();
-                    AuthRequiredModal.show(context,
+                      color: textPri,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Publiez vos émissions audio et vidéo, importez vos flux RSS et suivez vos statistiques en direct.',
+                    textAlign: TextAlign.center,
+                    style: BkoTheme.fontPoppins(
+                      fontSize: 13,
+                      color: textSec,
+                      height: 1.45,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  StudioPrimaryButton(
+                    label: 'Se connecter',
+                    icon: IconsaxPlusLinear.login,
+                    onTap: () {
+                      AuthRequiredModal.show(
+                        context,
                         actionTitle: 'accéder au Studio Créateur',
                         onAuthenticated: () async {
                           if (mounted) await _fetchStudioData();
-                        });
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 24, vertical: 16),
-                    decoration: BoxDecoration(
-                      color: BkoTheme.goldAccent,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(IconsaxPlusLinear.login,
-                            size: 20, color: BkoTheme.darkBgObsidian),
-                        const SizedBox(width: 8),
-                        Text(
-                          'SE CONNECTER',
-                          style: BkoTheme.fontLato(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.5,
-                            color: BkoTheme.darkBgObsidian,
-                          ),
-                        ),
-                      ],
-                    ),
+                        },
+                      );
+                    },
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -171,31 +189,33 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
     final episodesCount = _dashboardMetrics?['episodesCount'] ?? 0;
     final draftEpisodes = _dashboardMetrics?['draftEpisodes'] ?? 0;
     final rejected = (_dashboardMetrics?['rejected'] as List?) ?? [];
+    final initial = _initialFor(auth);
 
     return Scaffold(
-      backgroundColor: bgSurf,
+      backgroundColor: bgObsidian,
       appBar: AppBar(
-        backgroundColor: bgSurf,
+        backgroundColor: bgObsidian,
         elevation: 0,
+        scrolledUnderElevation: 0,
         leading: const AppBackButton(),
         title: Text(
-          'Studio Bko Podcast',
-          style: BkoTheme.fontLato(
-              fontSize: 18, fontWeight: FontWeight.w800, color: textPri),
+          'Studio Créateur',
+          style: BkoTheme.fontPoppins(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: textPri,
+          ),
         ),
         actions: [
           const AppHeaderActions(),
-          BkoBounceable(
-            onTap: () {
+          IconButton(
+            tooltip: 'Actualiser',
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            icon: Icon(IconsaxPlusLinear.refresh, color: textPri, size: 20),
+            onPressed: () {
               BkoHaptics.light();
               _fetchStudioData();
             },
-            child: Container(
-              width: 48,
-              height: 48,
-              alignment: Alignment.center,
-              child: Icon(IconsaxPlusLinear.refresh, color: textPri, size: 20),
-            ),
           ),
         ],
       ),
@@ -210,19 +230,12 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
               onRefresh: _fetchStudioData,
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Profile Header Card
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: bgElevated,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: borderSub),
-                      ),
+                    StudioCard(
                       child: Row(
                         children: [
                           Container(
@@ -231,8 +244,10 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color:
-                                  BkoTheme.goldAccent.withValues(alpha: 0.15),
-                              border: Border.all(color: borderSub),
+                                  BkoTheme.goldAccent.withValues(alpha: 0.14),
+                              border: Border.all(
+                                color: accent.withValues(alpha: 0.35),
+                              ),
                             ),
                             clipBehavior: Clip.antiAlias,
                             child: (auth.user?['avatar'] != null &&
@@ -245,43 +260,27 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                                     fit: BoxFit.cover,
                                     errorWidget: (_, __, ___) => Center(
                                       child: Text(
-                                        _profile?['displayName']
-                                                ?.toString()
-                                                .substring(0, 1)
-                                                .toUpperCase() ??
-                                            auth.user?['fullName']
-                                                ?.toString()
-                                                .substring(0, 1)
-                                                .toUpperCase() ??
-                                            'C',
-                                        style: BkoTheme.fontLato(
+                                        initial,
+                                        style: BkoTheme.fontPoppins(
                                           fontSize: 20,
                                           fontWeight: FontWeight.w800,
-                                          color: BkoTheme.getAccent(context),
+                                          color: accent,
                                         ),
                                       ),
                                     ),
                                   )
                                 : Center(
                                     child: Text(
-                                      _profile?['displayName']
-                                              ?.toString()
-                                              .substring(0, 1)
-                                              .toUpperCase() ??
-                                          auth.user?['fullName']
-                                              ?.toString()
-                                              .substring(0, 1)
-                                              .toUpperCase() ??
-                                          'C',
-                                      style: BkoTheme.fontLato(
+                                      initial,
+                                      style: BkoTheme.fontPoppins(
                                         fontSize: 20,
                                         fontWeight: FontWeight.w800,
-                                        color: BkoTheme.getAccent(context),
+                                        color: accent,
                                       ),
                                     ),
                                   ),
                           ),
-                          const SizedBox(width: 16),
+                          const SizedBox(width: 14),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -289,17 +288,22 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                                 Text(
                                   _profile?['displayName'] ??
                                       auth.user?['fullName'] ??
-                                      'Créateur Bko',
-                                  style: BkoTheme.fontLato(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w800,
-                                      color: textPri),
+                                      'Créateur',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: BkoTheme.fontPoppins(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: textPri,
+                                  ),
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Espace Créateur Vérifié • ${_podcasts.length} Émission(s)',
-                                  style: BkoTheme.fontLato(
-                                      fontSize: 12, color: textSec),
+                                  'Espace Créateur • ${_podcasts.length} émission(s)',
+                                  style: BkoTheme.fontPoppins(
+                                    fontSize: 12,
+                                    color: textSec,
+                                  ),
                                 ),
                               ],
                             ),
@@ -310,7 +314,7 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
 
                     const SizedBox(height: 16),
 
-                    // Creator KPI Cards Bar (Level 1 Metrics)
+                    // KPI Grid 2x2 (lisible sur tous les écrans mobiles)
                     Row(
                       children: [
                         Expanded(
@@ -321,7 +325,7 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                             icon: IconsaxPlusLinear.headphones,
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: _kpiCard(
                             context,
@@ -330,16 +334,20 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                             icon: IconsaxPlusLinear.profile_2user,
                           ),
                         ),
-                        const SizedBox(width: 8),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
                         Expanded(
                           child: _kpiCard(
                             context,
-                            title: 'Épisodes',
+                            title: 'Épisodes publiés',
                             value: episodesCount.toString(),
                             icon: IconsaxPlusLinear.play,
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: _kpiCard(
                             context,
@@ -354,18 +362,9 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                     // Moderation feedback alert if any rejected episodes
                     if (rejected.isNotEmpty) ...[
                       const SizedBox(height: 16),
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: bgElevated,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .error
-                                .withValues(alpha: 0.4),
-                          ),
-                        ),
+                      StudioCard(
+                        borderColor: BkoTheme.getError(context)
+                            .withValues(alpha: 0.4),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -373,16 +372,18 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                               children: [
                                 Icon(
                                   IconsaxPlusLinear.warning_2,
-                                  color: Theme.of(context).colorScheme.error,
+                                  color: BkoTheme.getError(context),
                                   size: 18,
                                 ),
                                 const SizedBox(width: 8),
-                                Text(
-                                  'Ajustements requis par la modération',
-                                  style: BkoTheme.fontLato(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                    color: textPri,
+                                Expanded(
+                                  child: Text(
+                                    'Ajustements requis par la modération',
+                                    style: BkoTheme.fontPoppins(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: textPri,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -396,8 +397,11 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                                 padding: const EdgeInsets.only(top: 4),
                                 child: Text(
                                   '• $title : $note',
-                                  style: BkoTheme.fontLato(
-                                      fontSize: 11.5, color: textSec),
+                                  style: BkoTheme.fontPoppins(
+                                    fontSize: 12,
+                                    color: textSec,
+                                    height: 1.4,
+                                  ),
                                 ),
                               );
                             }),
@@ -408,41 +412,32 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
 
                     const SizedBox(height: 24),
 
-                    // Studio Action Hub
-                    Text(
-                      'GESTION DU CONTENU',
-                      style: BkoTheme.fontLato(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.2,
-                        color: textSec,
-                      ),
-                    ),
+                    const StudioSectionLabel('Gestion du contenu'),
                     const SizedBox(height: 12),
 
                     Row(
                       children: [
                         Expanded(
-                          child: _actionCard(
+                          child: _compactActionCard(
                             context,
-                            title: 'Nouvelle Émission',
-                            subtitle: 'Créer une série audio/vidéo',
+                            title: 'Nouvelle émission',
+                            subtitle: 'Créer une série',
                             icon: IconsaxPlusLinear.add_circle,
-                            color: BkoTheme.goldAccent,
+                            accentColor: accent,
                             onTap: () =>
                                 context.push('/studio/podcasts/new').then((_) {
                               if (mounted) _fetchStudioData();
                             }),
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 10),
                         Expanded(
-                          child: _actionCard(
+                          child: _compactActionCard(
                             context,
-                            title: 'Nouvel Épisode',
+                            title: 'Nouvel épisode',
                             subtitle: 'Publier un média',
                             icon: IconsaxPlusLinear.video_play,
-                            color: BkoTheme.goldAccent,
+                            accentColor: accent,
                             onTap: () =>
                                 context.push('/studio/episodes/new').then((_) {
                               if (mounted) _fetchStudioData();
@@ -452,125 +447,109 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                       ],
                     ),
 
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
 
                     _actionCard(
                       context,
-                      title: 'Importer une émission via RSS',
+                      title: 'Importer via flux RSS',
                       subtitle:
-                          'Connecter et synchroniser un flux externe (Anchor, Spotify, RSS)',
+                          'Synchroniser un flux externe (Spotify, Acast, RSS)',
                       icon: IconsaxPlusLinear.routing,
-                      color: BkoTheme.goldAccent,
+                      accentColor: accent,
                       onTap: () => context.push('/studio/import-rss').then((_) {
                         if (mounted) _fetchStudioData();
                       }),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     _actionCard(
                       context,
                       title: 'Connecter une chaîne YouTube',
                       subtitle:
-                          'Importer et synchroniser automatiquement vos vidéos officielles',
+                          'Importer et synchroniser vos vidéos officielles',
                       icon: IconsaxPlusLinear.video,
-                      color: Colors.redAccent,
+                      accentColor: BkoTheme.getError(context),
                       onTap: () =>
                           context.push('/studio/import-youtube').then((_) {
                         if (mounted) _fetchStudioData();
                       }),
                     ),
-
-                    const SizedBox(height: 24),
-                    TextButton(
-                      onPressed: () =>
-                          context.push('/studio/claims').then((_) {
+                    const SizedBox(height: 10),
+                    _actionCard(
+                      context,
+                      title: 'Revendiquer une émission',
+                      subtitle:
+                          'Demander la gestion d’une émission déjà présente',
+                      icon: IconsaxPlusLinear.shield_tick,
+                      accentColor: accent,
+                      onTap: () => context.push('/studio/claims').then((_) {
                         if (mounted) _fetchStudioData();
                       }),
-                      child: const Text('Revendiquer une émission existante'),
                     ),
-                    // Podcasts List Header
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'MES ÉMISSIONS (${_podcasts.length})',
-                          style: BkoTheme.fontLato(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.2,
-                            color: textPri,
+                    const SizedBox(height: 10),
+                    _actionCard(
+                      context,
+                      title: 'Réserver le Studio Bamako',
+                      subtitle: 'Consulter les tarifs, créneaux et réservations',
+                      icon: IconsaxPlusLinear.calendar_tick,
+                      accentColor: BkoTheme.getSuccess(context),
+                      onTap: () => context.push('/studio-tarifs'),
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    StudioSectionLabel(
+                      'Mes émissions (${_podcasts.length})',
+                      trailing: BkoBounceable(
+                        onTap: () {
+                          BkoHaptics.light();
+                          context.push('/studio/podcasts/new').then((_) {
+                            if (mounted) _fetchStudioData();
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
                           ),
-                        ),
-                        BkoBounceable(
-                          onTap: () {
-                            BkoHaptics.light();
-                            context.push('/studio/podcasts/new').then((_) {
-                              if (mounted) _fetchStudioData();
-                            });
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            child: Text(
-                              '+ CRÉER',
-                              style: BkoTheme.fontLato(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: BkoTheme.getAccent(context),
-                              ),
+                          decoration: BoxDecoration(
+                            color: BkoTheme.goldAccent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '+ Créer',
+                            style: BkoTheme.fontPoppins(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: accent,
                             ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
 
                     const SizedBox(height: 12),
 
                     if (_error != null)
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .error
-                              .withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .error
-                                .withValues(alpha: 0.3),
-                          ),
-                        ),
-                        child: Text(
-                          _error!,
-                          style: BkoTheme.fontLato(
-                            fontSize: 13,
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
+                      StudioAlertBanner(
+                        message: _error!,
+                        tone: StudioBadgeTone.error,
                       )
                     else if (_podcasts.isEmpty)
-                      Container(
+                      StudioCard(
                         padding: const EdgeInsets.all(24),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: bgElevated,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: borderSub),
-                        ),
                         child: Column(
                           children: [
                             Icon(
                               IconsaxPlusLinear.radio,
                               size: 40,
-                              color: textSec.withValues(alpha: 0.5),
+                              color: textSec.withValues(alpha: 0.55),
                             ),
                             const SizedBox(height: 12),
                             Text(
                               'Aucune émission pour le moment',
-                              style: BkoTheme.fontLato(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
+                              style: BkoTheme.fontPoppins(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
                                 color: textPri,
                               ),
                             ),
@@ -578,8 +557,10 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                             Text(
                               'Commencez par créer votre première émission ou importez un flux RSS.',
                               textAlign: TextAlign.center,
-                              style: BkoTheme.fontLato(
-                                  fontSize: 12, color: textSec),
+                              style: BkoTheme.fontPoppins(
+                                fontSize: 12.5,
+                                color: textSec,
+                              ),
                             ),
                           ],
                         ),
@@ -590,10 +571,11 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                         physics: const NeverScrollableScrollPhysics(),
                         itemCount: _podcasts.length,
                         separatorBuilder: (context, index) =>
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 10),
                         itemBuilder: (context, index) {
                           final pod = Map<String, dynamic>.from(
-                              _podcasts[index] as Map);
+                            _podcasts[index] as Map,
+                          );
                           final name = pod['name'] ?? 'Émission';
                           final rawFormat =
                               '${pod['format'] ?? 'AUDIO_AND_VIDEO'}';
@@ -602,10 +584,11 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                               : rawFormat == 'VIDEO'
                                   ? 'Vidéo'
                                   : 'Audio & Vidéo';
-                          final cover = pod['cover'] ?? '';
+                          final cover = pod['cover']?.toString() ?? '';
                           final episodeCount = pod['_count']?['episodes'] ??
                               (pod['episodes'] as List?)?.length ??
                               0;
+                          final status = pod['status']?.toString();
 
                           return BkoBounceable(
                             onTap: () {
@@ -622,7 +605,7 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                             child: Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: bgElevated,
+                                color: bgSurface,
                                 borderRadius: BorderRadius.circular(16),
                                 border: Border.all(color: borderSub),
                               ),
@@ -633,15 +616,15 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                                     child: cover.isNotEmpty
                                         ? CachedNetworkImage(
                                             imageUrl: cover,
-                                            width: 48,
-                                            height: 48,
-                                            memCacheWidth: 144,
-                                            memCacheHeight: 144,
+                                            width: 52,
+                                            height: 52,
+                                            memCacheWidth: 156,
+                                            memCacheHeight: 156,
                                             fit: BoxFit.cover,
                                             errorWidget: (_, __, ___) =>
-                                                _coverFallback(),
+                                                _coverFallback(accent),
                                           )
-                                        : _coverFallback(),
+                                        : _coverFallback(accent),
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(
@@ -650,40 +633,63 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          name,
+                                          '$name',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: BkoTheme.fontLato(
+                                          style: BkoTheme.fontPoppins(
                                             fontSize: 14,
-                                            fontWeight: FontWeight.w800,
+                                            fontWeight: FontWeight.w700,
                                             color: textPri,
                                           ),
                                         ),
                                         const SizedBox(height: 4),
                                         Text(
                                           '$formatLabel • $episodeCount épisode(s)',
-                                          style: BkoTheme.fontLato(
-                                              fontSize: 11.5, color: textSec),
+                                          style: BkoTheme.fontPoppins(
+                                            fontSize: 11.5,
+                                            color: textSec,
+                                          ),
                                         ),
+                                        if (status != null &&
+                                            status.isNotEmpty) ...[
+                                          const SizedBox(height: 6),
+                                          StudioStatusBadge(
+                                            label: _statusLabel(status),
+                                            tone:
+                                                StudioStatusBadge.toneForStatus(
+                                              status,
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   ),
-                                  Icon(IconsaxPlusLinear.arrow_right_3,
-                                      color: textSec, size: 18),
+                                  Icon(
+                                    IconsaxPlusLinear.arrow_right_3,
+                                    color: textSec,
+                                    size: 18,
+                                  ),
                                 ],
                               ),
                             ),
                           );
                         },
                       ),
-
-                    const SizedBox(height: 96),
                   ],
                 ),
               ),
             ),
     );
   }
+
+  String _statusLabel(String status) =>
+      const {
+        'DRAFT': 'Brouillon',
+        'PENDING_REVIEW': 'En attente',
+        'PUBLISHED': 'Publiée',
+        'ARCHIVED': 'Archivée',
+      }[status.toUpperCase()] ??
+      status;
 
   Widget _kpiCard(
     BuildContext context, {
@@ -693,33 +699,102 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
   }) {
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
-    final bgElevated = BkoTheme.getBgSurfaceElevated(context);
-    final borderSub = BkoTheme.getBorderSubtle(context);
+    final accent = BkoTheme.getAccent(context);
 
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-      decoration: BoxDecoration(
-        color: bgElevated,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderSub),
-      ),
-      child: Column(
+    return StudioCard(
+      padding: const EdgeInsets.all(14),
+      radius: 16,
+      child: Row(
         children: [
-          Icon(icon, size: 18, color: BkoTheme.getAccent(context)),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            style: BkoTheme.fontLato(
-                fontSize: 15, fontWeight: FontWeight.w800, color: textPri),
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: BkoTheme.goldAccent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Center(child: Icon(icon, size: 18, color: accent)),
           ),
-          const SizedBox(height: 2),
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: BkoTheme.fontLato(fontSize: 10, color: textSec),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: BkoTheme.fontPoppins(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: textPri,
+                  ),
+                ),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: BkoTheme.fontPoppins(fontSize: 11, color: textSec),
+                ),
+              ],
+            ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _compactActionCard(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color accentColor,
+    required VoidCallback onTap,
+  }) {
+    final textPri = BkoTheme.getTextPrimary(context);
+    final textSec = BkoTheme.getTextSecondary(context);
+
+    return BkoBounceable(
+      onTap: () {
+        BkoHaptics.light();
+        onTap();
+      },
+      child: StudioCard(
+        padding: const EdgeInsets.all(14),
+        radius: 16,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: accentColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Center(child: Icon(icon, color: accentColor, size: 20)),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: BkoTheme.fontPoppins(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: textPri,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: BkoTheme.fontPoppins(fontSize: 11.5, color: textSec),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -729,35 +804,30 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
     required String title,
     required String subtitle,
     required IconData icon,
-    required Color color,
+    required Color accentColor,
     required VoidCallback onTap,
   }) {
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
-    final bgElevated = BkoTheme.getBgSurfaceElevated(context);
-    final borderSub = BkoTheme.getBorderSubtle(context);
 
     return BkoBounceable(
       onTap: () {
         BkoHaptics.light();
         onTap();
       },
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: bgElevated,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: borderSub),
-        ),
+      child: StudioCard(
+        padding: const EdgeInsets.all(14),
+        radius: 16,
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(8),
+              width: 40,
+              height: 40,
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.15),
+                color: accentColor.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(icon, color: color, size: 20),
+              child: Center(child: Icon(icon, color: accentColor, size: 20)),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -766,28 +836,33 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                 children: [
                   Text(
                     title,
-                    style: BkoTheme.fontLato(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: textPri),
+                    style: BkoTheme.fontPoppins(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: textPri,
+                    ),
                   ),
                   const SizedBox(height: 2),
-                  Text(subtitle,
-                      style: BkoTheme.fontLato(fontSize: 11, color: textSec)),
+                  Text(
+                    subtitle,
+                    style: BkoTheme.fontPoppins(fontSize: 11.5, color: textSec),
+                  ),
                 ],
               ),
             ),
+            Icon(IconsaxPlusLinear.arrow_right_3, size: 16, color: textSec),
           ],
         ),
       ),
     );
   }
 
-  Widget _coverFallback() => Container(
-        width: 48,
-        height: 48,
-        color: BkoTheme.goldAccent.withValues(alpha: 0.15),
-        child: Icon(IconsaxPlusLinear.radio,
-            color: BkoTheme.getAccent(context), size: 22),
+  Widget _coverFallback(Color accent) => Container(
+        width: 52,
+        height: 52,
+        color: BkoTheme.goldAccent.withValues(alpha: 0.14),
+        child: Center(
+          child: Icon(IconsaxPlusLinear.radio, color: accent, size: 22),
+        ),
       );
 }

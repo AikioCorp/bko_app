@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+
 import '../network/bko_api.dart';
 import '../routing/app_router.dart';
 import '../storage/token_storage.dart';
@@ -12,7 +13,9 @@ import '../../features/notifications/services/notification_destination_handler.d
 /// Handler d'arrière-plan obligatoire pour FCM (exécuté dans un isolat séparé).
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  debugPrint('[PushNotification] Message reçu en arrière-plan : ${message.messageId}');
+  debugPrint(
+    '[PushNotification] Message reçu en arrière-plan : ${message.messageId}',
+  );
 }
 
 class PushNotificationService {
@@ -23,10 +26,13 @@ class PushNotificationService {
   bool _listenersAttached = false;
   String? _cachedFcmToken;
 
-  /// Callback notifié lorsqu'un message push arrive en premier plan.
+  /// Callback notifié lorsqu'un message push arrive au premier plan.
   static VoidCallback? onForegroundMessageReceived;
 
-  /// Clé globale de contexte pour afficher les toasts au premier plan.
+  /// Callback notifié lorsque l'utilisateur ouvre une notification push (arrière-plan ou bandeau).
+  static void Function(String? notificationId)? onNotificationOpened;
+
+  /// Clé globale de contexte pour afficher les bannières et naviguer.
   static BuildContext? get _currentContext => rootNavigatorKey.currentContext;
 
   /// Initialise Firebase et configure les écouteurs de notifications.
@@ -34,27 +40,33 @@ class PushNotificationService {
     if (_initialized) return;
 
     try {
-      // 1. Initialiser Firebase si ce n'est pas déjà fait
       await Firebase.initializeApp();
-
-      // 2. Déclarer le background handler
       FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
 
       final messaging = FirebaseMessaging.instance;
 
-      // 3. Gestion du clic qui démarre l'application fermée (Cold Start)
+      // En premier plan sur iOS, laisser notre bannière in-app BkoNotificationToast gérer l'affichage
+      try {
+        await messaging.setForegroundNotificationPresentationOptions(
+          alert: false,
+          badge: true,
+          sound: true,
+        );
+      } catch (_) {}
+
+      // 1. Gestion du clic qui démarre l'application fermée (Cold Start)
       final initialMessage = await messaging.getInitialMessage();
       if (initialMessage != null) {
-        final route = _extractRoute(initialMessage);
-        if (route != null && route.isNotEmpty) {
-          debugPrint('[PushNotification] Démarrage à froid via notification : $route');
-          NotificationDestinationHandler.setPendingDestination(route);
-        }
+        final route = extractDestinationFromData(initialMessage.data) ??
+            '/notifications';
+        debugPrint(
+          '[PushNotification] Démarrage à froid via notification : $route',
+        );
+        NotificationDestinationHandler.setPendingDestination(route);
       }
 
-      // 4. Attacher les écouteurs d'événements Firebase (une seule fois)
+      // 2. Attacher les écouteurs d'événements Firebase (une seule fois)
       if (!_listenersAttached) {
-        // Renouvellement du token FCM
         messaging.onTokenRefresh.listen((newToken) {
           debugPrint('[PushNotification] Token FCM renouvelé.');
           _cachedFcmToken = newToken;
@@ -63,48 +75,57 @@ class PushNotificationService {
 
         // Réception au premier plan (Foreground)
         FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-          debugPrint('[PushNotification] Message reçu au premier plan : ${message.notification?.title}');
+          final title = message.notification?.title ??
+              message.data['title']?.toString() ??
+              'Nouvelle notification';
+          final body =
+              message.notification?.body ?? message.data['body']?.toString();
+          final route = extractDestinationFromData(message.data);
+          final type = extractTypeFromData(message.data);
+          final notificationId = extractNotificationIdFromData(message.data);
 
-          // Notifier les écouteurs de l'app (ex. actualiser le compteur de pastille)
+          debugPrint('[PushNotification] Message reçu au premier plan : $title');
           onForegroundMessageReceived?.call();
 
-          // Afficher une bannière in-app élégante et discrète
           final context = _currentContext;
           if (context != null && context.mounted) {
-            final title = message.notification?.title ?? 'Nouvelle notification';
-            final body = message.notification?.body;
-            final route = _extractRoute(message);
-
             BkoNotificationToast.show(
               context,
               title: title,
               body: body,
-              destination: route,
+              type: type,
+              destination: route ?? '/notifications',
+              onOpen: () => onNotificationOpened?.call(notificationId),
             );
           }
         });
 
         // Clic sur notification lorsque l'application était en arrière-plan
         FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-          final route = _extractRoute(message);
-          debugPrint('[PushNotification] Clic notification arrière-plan : $route');
-          if (route != null && route.isNotEmpty) {
-            final context = _currentContext;
-            if (context != null && context.mounted) {
-              NotificationDestinationHandler.navigate(context, route);
-            } else {
-              NotificationDestinationHandler.setPendingDestination(route);
-            }
+          final route =
+              extractDestinationFromData(message.data) ?? '/notifications';
+          final notificationId = extractNotificationIdFromData(message.data);
+          debugPrint(
+            '[PushNotification] Clic notification arrière-plan : $route',
+          );
+          onNotificationOpened?.call(notificationId);
+
+          final context = _currentContext;
+          if (context != null && context.mounted) {
+            NotificationDestinationHandler.navigate(context, route);
+          } else {
+            NotificationDestinationHandler.setPendingDestination(route);
           }
         });
 
         _listenersAttached = true;
       }
 
-      // 5. Vérifier les autorisations existantes sans pop-up intempestif
+      // 3. Vérifier les autorisations existantes sans pop-up intempestif
       final settings = await messaging.getNotificationSettings();
-      final isAlreadyGranted = settings.authorizationStatus == AuthorizationStatus.authorized ||
-          settings.authorizationStatus == AuthorizationStatus.provisional;
+      final isAlreadyGranted =
+          settings.authorizationStatus == AuthorizationStatus.authorized ||
+              settings.authorizationStatus == AuthorizationStatus.provisional;
 
       if (isAlreadyGranted) {
         if (Platform.isIOS) {
@@ -119,7 +140,9 @@ class PushNotificationService {
 
       _initialized = true;
     } catch (e) {
-      debugPrint('[PushNotification] Initialisation Firebase ignorée ou indisponible : $e');
+      debugPrint(
+        '[PushNotification] Initialisation Firebase ignorée ou indisponible : $e',
+      );
     }
   }
 
@@ -135,8 +158,9 @@ class PushNotificationService {
         provisional: false,
       );
 
-      final isGranted = settings.authorizationStatus == AuthorizationStatus.authorized ||
-          settings.authorizationStatus == AuthorizationStatus.provisional;
+      final isGranted =
+          settings.authorizationStatus == AuthorizationStatus.authorized ||
+              settings.authorizationStatus == AuthorizationStatus.provisional;
 
       if (isGranted) {
         if (Platform.isIOS) {
@@ -164,7 +188,6 @@ class PushNotificationService {
     try {
       final tokenToUse = authToken ?? (await TokenStorage.load()).token;
       if (tokenToUse == null || tokenToUse.isEmpty) {
-        // Utilisateur non connecté : le jeton est mis en mémoire pour synchronisation à la connexion
         return false;
       }
 
@@ -182,10 +205,14 @@ class PushNotificationService {
       );
 
       if (res is Map && res['registered'] == true) {
-        debugPrint('[PushNotification] Token synchronisé avec succès auprès du serveur.');
+        debugPrint(
+          '[PushNotification] Token synchronisé avec succès auprès du serveur.',
+        );
         return true;
       } else {
-        debugPrint('[PushNotification] Avertissement : serveur a renvoyé ${res?.toString()}');
+        debugPrint(
+          '[PushNotification] Avertissement : serveur a renvoyé ${res?.toString()}',
+        );
         return false;
       }
     } catch (e) {
@@ -208,19 +235,37 @@ class PushNotificationService {
         token: tokenToUse,
         body: {'token': effectiveToken},
       );
-      debugPrint('[PushNotification] Token désassocié du compte avec succès.');
+      debugPrint(
+        '[PushNotification] Token désassocié du compte avec succès.',
+      );
     } catch (e) {
-      debugPrint('[PushNotification] Erreur lors de la désinscription du push token : $e');
+      debugPrint(
+        '[PushNotification] Erreur lors de la désinscription du push token : $e',
+      );
     }
   }
 
-  /// Extrait le lien ou la route d'un message FCM.
-  String? _extractRoute(RemoteMessage message) {
-    final data = message.data;
-    final route = data['route'] ?? data['link'] ?? data['path'];
-    if (route != null && route.toString().trim().isNotEmpty) {
-      return route.toString().trim();
-    }
-    return null;
+  /// Extrait la route interne à ouvrir depuis le payload `data` d'un push FCM.
+  static String? extractDestinationFromData(Map<String, dynamic> data) {
+    return NotificationDestinationHandler.resolveFromPayload(
+      actionUrl: data['actionUrl']?.toString(),
+      link: data['link']?.toString(),
+      route: data['route']?.toString(),
+      url: data['url']?.toString(),
+      path: data['path']?.toString(),
+      type: extractTypeFromData(data),
+      metadata: data,
+    );
+  }
+
+  static String extractTypeFromData(Map<String, dynamic> data) {
+    final raw = data['type'] ?? data['category'] ?? 'GENERIC';
+    return raw.toString().trim();
+  }
+
+  static String? extractNotificationIdFromData(Map<String, dynamic> data) {
+    final raw = data['notificationId'] ?? data['id'];
+    final id = raw?.toString().trim();
+    return (id != null && id.isNotEmpty) ? id : null;
   }
 }

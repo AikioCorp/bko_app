@@ -646,20 +646,21 @@ class _CreateEpisodeScreenState extends ConsumerState<CreateEpisodeScreen> {
   Widget build(BuildContext context) {
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
-    final bgSurf = BkoTheme.getBgSurface(context);
+    final bgObsidian = BkoTheme.getBgObsidian(context);
     final bgElevated = BkoTheme.getBgSurfaceElevated(context);
     final borderSub = BkoTheme.getBorderSubtle(context);
 
     return Scaffold(
-      backgroundColor: bgSurf,
+      backgroundColor: bgObsidian,
       appBar: AppBar(
         actions: const [AppHeaderActions()],
-        backgroundColor: bgSurf,
+        backgroundColor: bgObsidian,
         elevation: 0,
+        scrolledUnderElevation: 0,
         leading: const AppBackButton(),
         title: Text(
-          _createdEpisodeId != null ? 'Compléter l’épisode' : 'Nouvel Épisode',
-          style: BkoTheme.fontLato(
+          _createdEpisodeId != null ? 'Compléter l’épisode' : 'Nouvel épisode',
+          style: BkoTheme.fontPoppins(
               fontSize: 18, fontWeight: FontWeight.w800, color: textPri),
         ),
       ),
@@ -670,7 +671,7 @@ class _CreateEpisodeScreenState extends ConsumerState<CreateEpisodeScreen> {
               ),
             )
           : SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
               child: Form(
                 key: _formKey,
                 child: Column(
@@ -772,9 +773,43 @@ class _CreateEpisodeScreenState extends ConsumerState<CreateEpisodeScreen> {
                               fontSize: 13, color: BkoTheme.getAccent(context)),
                         ),
                       )
+                    else if (_createdEpisodeId != null)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 14),
+                        decoration: BoxDecoration(
+                          color: bgElevated,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: borderSub),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _podcasts
+                                        .cast<Map>()
+                                        .where((p) =>
+                                            '${p['id']}' == _selectedPodcastId)
+                                        .map((p) => '${p['name']}')
+                                        .firstOrNull ??
+                                    '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: BkoTheme.fontPoppins(
+                                    fontSize: 14, color: textSec),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Icon(IconsaxPlusLinear.lock,
+                                size: 16, color: textSec),
+                          ],
+                        ),
+                      )
                     else
                       DropdownButtonFormField<String>(
                         initialValue: _selectedPodcastId,
+                        isExpanded: true,
                         dropdownColor: bgElevated,
                         style: BkoTheme.fontLato(fontSize: 14, color: textPri),
                         decoration: _inputDecoration(
@@ -791,12 +826,10 @@ class _CreateEpisodeScreenState extends ConsumerState<CreateEpisodeScreen> {
                                 maxLines: 1, overflow: TextOverflow.ellipsis),
                           );
                         }).toList(),
-                        onChanged: _createdEpisodeId != null
-                            ? null
-                            : (val) => setState(() {
-                                  _selectedPodcastId = val;
-                                  _podcastError = null;
-                                }),
+                        onChanged: (val) => setState(() {
+                          _selectedPodcastId = val;
+                          _podcastError = null;
+                        }),
                       ),
 
                     const SizedBox(height: 20),
@@ -891,13 +924,15 @@ class _CreateEpisodeScreenState extends ConsumerState<CreateEpisodeScreen> {
                     // Audio Source Link
                     Row(
                       children: [
-                        Text(
-                          'SOURCE AUDIO (URL MP3 / M4A / WAV)',
-                          style: BkoTheme.fontLato(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.2,
-                            color: textSec,
+                        Expanded(
+                          child: Text(
+                            'SOURCE AUDIO (URL MP3 / M4A / WAV)',
+                            style: BkoTheme.fontPoppins(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.1,
+                              color: textSec,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -1380,10 +1415,10 @@ class _CreateEpisodeScreenState extends ConsumerState<CreateEpisodeScreen> {
         stage == MediaTransferStage.cancelled;
 
     final accent = isReady
-        ? BkoTheme.successColor
+        ? BkoTheme.getSuccess(context)
         : isError
-            ? BkoTheme.errorColor
-            : BkoTheme.goldAccent;
+            ? BkoTheme.getError(context)
+            : BkoTheme.getAccent(context);
 
     return Container(
       padding: const EdgeInsets.all(10),
@@ -1452,6 +1487,7 @@ class _CreateEpisodeScreenState extends ConsumerState<CreateEpisodeScreen> {
     final selected = _mediaType == key;
     final bgElevated = BkoTheme.getBgSurfaceElevated(context);
     final borderSub = BkoTheme.getBorderSubtle(context);
+    final accent = BkoTheme.getAccent(context);
 
     return Expanded(
       child: BkoBounceable(
@@ -1463,16 +1499,17 @@ class _CreateEpisodeScreenState extends ConsumerState<CreateEpisodeScreen> {
             _videoError = null;
           });
         },
-        child: Container(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(vertical: 12),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected
-                ? BkoTheme.goldAccent.withValues(alpha: 0.15)
+                ? BkoTheme.goldAccent.withValues(alpha: 0.14)
                 : bgElevated,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: selected ? BkoTheme.goldAccent : borderSub,
+              color: selected ? accent : borderSub,
               width: selected ? 1.5 : 1,
             ),
           ),
@@ -1482,19 +1519,23 @@ class _CreateEpisodeScreenState extends ConsumerState<CreateEpisodeScreen> {
               Icon(
                 icon,
                 color: selected
-                    ? BkoTheme.goldAccent
+                    ? accent
                     : BkoTheme.getTextSecondary(context),
                 size: 18,
               ),
               const SizedBox(width: 8),
-              Text(
-                label,
-                style: BkoTheme.fontLato(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                  color: selected
-                      ? BkoTheme.goldAccent
-                      : BkoTheme.getTextPrimary(context),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: BkoTheme.fontPoppins(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected
+                        ? accent
+                        : BkoTheme.getTextPrimary(context),
+                  ),
                 ),
               ),
             ],
@@ -1511,13 +1552,17 @@ class _CreateEpisodeScreenState extends ConsumerState<CreateEpisodeScreen> {
     String? errorText,
     Widget? suffixIcon,
   }) {
+    final accent = BkoTheme.getAccent(context);
+    final errorColor = BkoTheme.getError(context);
     return InputDecoration(
       hintText: hint,
       errorText: errorText,
       errorMaxLines: 3,
       suffixIcon: suffixIcon,
-      hintStyle: BkoTheme.fontLato(
+      hintStyle: BkoTheme.fontPoppins(
           fontSize: 13, color: BkoTheme.getTextMuted(context)),
+      errorStyle: BkoTheme.fontPoppins(
+          fontSize: 11.5, fontWeight: FontWeight.w500, color: errorColor),
       filled: true,
       fillColor: bg,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -1527,15 +1572,15 @@ class _CreateEpisodeScreenState extends ConsumerState<CreateEpisodeScreen> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: BkoTheme.goldAccent),
+        borderSide: BorderSide(color: accent, width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: BkoTheme.errorColor),
+        borderSide: BorderSide(color: errorColor),
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: BkoTheme.errorColor, width: 1.5),
+        borderSide: BorderSide(color: errorColor, width: 1.5),
       ),
     );
   }
