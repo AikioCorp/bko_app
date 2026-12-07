@@ -30,6 +30,7 @@ class BkoPlayButton extends ConsumerWidget {
   final String? videoUrl;
   final bool? hasAudio;
   final bool? hasVideo;
+  final String? podcastId;
   final String? podcastSlug;
   final String? episodeSlug;
   final String? initialMode;
@@ -53,6 +54,7 @@ class BkoPlayButton extends ConsumerWidget {
     this.videoUrl,
     this.hasAudio,
     this.hasVideo,
+    this.podcastId,
     this.podcastSlug,
     this.episodeSlug,
     this.initialMode,
@@ -76,6 +78,7 @@ class BkoPlayButton extends ConsumerWidget {
     this.videoUrl,
     this.hasAudio,
     this.hasVideo,
+    this.podcastId,
     this.podcastSlug,
     this.episodeSlug,
     this.initialMode,
@@ -105,6 +108,7 @@ class BkoPlayButton extends ConsumerWidget {
           hasAudio: hasAudio,
           hasVideo: hasVideo,
           initialMode: initialMode,
+          podcastId: podcastId,
           podcastSlug: podcastSlug,
           episodeSlug: episodeSlug,
         );

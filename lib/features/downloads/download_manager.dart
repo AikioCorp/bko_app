@@ -75,6 +75,7 @@ class SmartDownloadSettings {
 
 class DownloadTask {
   final String episodeId;
+  final String podcastId;
   final String podcastSlug;
   final String episodeSlug;
   final String title;
@@ -90,6 +91,7 @@ class DownloadTask {
 
   const DownloadTask({
     required this.episodeId,
+    this.podcastId = '',
     required this.podcastSlug,
     required this.episodeSlug,
     required this.title,
@@ -119,6 +121,7 @@ class DownloadTask {
   }) {
     return DownloadTask(
       episodeId: episodeId,
+      podcastId: podcastId,
       podcastSlug: podcastSlug,
       episodeSlug: episodeSlug,
       title: title,
@@ -136,6 +139,7 @@ class DownloadTask {
 
   Map<String, dynamic> toJson() => {
         'episodeId': episodeId,
+        'podcastId': podcastId,
         'podcastSlug': podcastSlug,
         'episodeSlug': episodeSlug,
         'title': title,
@@ -153,6 +157,7 @@ class DownloadTask {
   factory DownloadTask.fromJson(Map<String, dynamic> json) {
     return DownloadTask(
       episodeId: json['episodeId'] ?? '',
+      podcastId: json['podcastId'] ?? '',
       podcastSlug: json['podcastSlug'] ?? '',
       episodeSlug: json['episodeSlug'] ?? '',
       title: json['title'] ?? '',
@@ -313,6 +318,7 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
           (videoUrl.contains('youtube.com') || videoUrl.contains('youtu.be'));
       final task = DownloadTask(
         episodeId: episodeId,
+        podcastId: '${episode['podcastId'] ?? episode['podcast']?['id'] ?? ''}',
         podcastSlug: '${episode['podcast']?['slug'] ?? ''}',
         episodeSlug: '${episode['slug'] ?? ''}',
         title: episode['title'] ?? 'Épisode',
@@ -338,6 +344,7 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
 
     final task = DownloadTask(
       episodeId: episodeId,
+      podcastId: '${episode['podcastId'] ?? episode['podcast']?['id'] ?? ''}',
       podcastSlug: '${episode['podcast']?['slug'] ?? ''}',
       episodeSlug: '${episode['slug'] ?? ''}',
       title: episode['title'] ?? 'Épisode',
@@ -539,6 +546,7 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
           hasAudio: true,
           hasVideo: false,
           episodeId: task.episodeId,
+          podcastId: task.podcastId,
           podcastSlug: task.podcastSlug,
           episodeSlug: task.episodeSlug,
         );

@@ -110,7 +110,12 @@ void main() {
         picture.dispose();
       });
       await tester.drag(
-          find.byType(CustomScrollView).first, const Offset(0, -650));
+          find
+              .byWidgetPredicate((w) =>
+                  w is SingleChildScrollView &&
+                  w.scrollDirection == Axis.vertical)
+              .first,
+          const Offset(0, -650));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());

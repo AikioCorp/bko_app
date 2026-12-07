@@ -288,6 +288,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           hasAudio: audioUrl != null,
           hasVideo: videoUrl != null,
           episodeId: episodeId,
+          podcastId: '${ep['podcastId'] ?? ep['podcast']?['id'] ?? ''}',
           podcastSlug: '${ep['podcast']?['slug'] ?? ''}',
           episodeSlug: '${ep['slug'] ?? ''}',
         );

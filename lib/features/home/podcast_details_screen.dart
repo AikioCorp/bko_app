@@ -1,3 +1,4 @@
+import '../../core/analytics/bko_posthog.dart';
 import '../../core/widgets/app_header_actions.dart';
 
 import 'package:flutter/material.dart';
@@ -127,6 +128,7 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
               episodeId: '${ep['id'] ?? ''}', title: '${ep['title'] ?? ''}',
               showName: '${_podcast?['name'] ?? ''}', duration: seconds > 0 ? '${(seconds / 60).round()} min' : '',
               coverUrl: cover, audioUrl: BkoApi.extractAudioUrl(ep), videoUrl: BkoApi.extractVideoUrl(ep),
+              podcastId: '${_podcast?['id'] ?? ''}',
               podcastSlug: widget.slug, episodeSlug: '${ep['slug'] ?? ''}',
               size: 40,
             ),
@@ -283,6 +285,7 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
           hasAudio: audioUrl != null,
           hasVideo: videoUrl != null,
           episodeId: episodeId,
+          podcastId: '${_podcast?['id'] ?? ''}',
           podcastSlug: '${_podcast?['slug'] ?? widget.slug}',
           episodeSlug: '${ep['slug'] ?? ''}',
         );
@@ -305,6 +308,7 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
         await BkoApi.delete('/podcasts/$podcastId/follow', token: auth.token);
       } else {
         await BkoApi.post('/podcasts/$podcastId/follow', {}, token: auth.token);
+        await BkoPosthog.capture('podcast_followed', properties: {'podcastId': podcastId});
       }
       if (mounted) {
         final nowFollowing = !_isFollowing;

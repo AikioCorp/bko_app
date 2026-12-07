@@ -1,3 +1,5 @@
+import '../../core/analytics/bko_posthog.dart';
+import '../../core/local_discovery.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -23,6 +25,7 @@ class QueueItem {
   final String? videoUrl;
   final bool hasAudio;
   final bool hasVideo;
+  final String podcastId;
   final String podcastSlug;
   final String episodeSlug;
 
@@ -36,6 +39,7 @@ class QueueItem {
     this.videoUrl,
     this.hasAudio = false,
     this.hasVideo = false,
+    this.podcastId = '',
     this.podcastSlug = '',
     this.episodeSlug = '',
   });
@@ -48,7 +52,7 @@ class QueueItem {
         'cover': coverUrl,
         'audioUrl': audioUrl,
         'videoUrl': videoUrl,
-        'podcast': {'name': showName, 'slug': podcastSlug},
+        'podcast': {'id': podcastId, 'name': showName, 'slug': podcastSlug},
         'podcastSlug': podcastSlug,
         'slug': episodeSlug,
       };
@@ -94,6 +98,7 @@ class ActiveEpisodeState {
   final Duration currentPosition;
   final Duration totalDuration;
   final String episodeId;
+  final String podcastId;
   final String podcastSlug;
   final String episodeSlug;
   final double playbackSpeed;
@@ -124,6 +129,7 @@ class ActiveEpisodeState {
     this.currentPosition = Duration.zero,
     this.totalDuration = Duration.zero,
     this.episodeId = '',
+    this.podcastId = '',
     this.podcastSlug = '',
     this.episodeSlug = '',
     this.playbackSpeed = 1.0,
@@ -151,6 +157,7 @@ class ActiveEpisodeState {
     Duration? currentPosition,
     Duration? totalDuration,
     String? episodeId,
+    String? podcastId,
     String? podcastSlug,
     String? episodeSlug,
     double? playbackSpeed,
@@ -180,6 +187,7 @@ class ActiveEpisodeState {
       currentPosition: currentPosition ?? this.currentPosition,
       totalDuration: totalDuration ?? this.totalDuration,
       episodeId: episodeId ?? this.episodeId,
+      podcastId: podcastId ?? this.podcastId,
       podcastSlug: podcastSlug ?? this.podcastSlug,
       episodeSlug: episodeSlug ?? this.episodeSlug,
       playbackSpeed: playbackSpeed ?? this.playbackSpeed,
@@ -214,6 +222,7 @@ class ActiveEpisodeState {
         other.currentPosition == currentPosition &&
         other.totalDuration == totalDuration &&
         other.episodeId == episodeId &&
+        other.podcastId == podcastId &&
         other.podcastSlug == podcastSlug &&
         other.episodeSlug == episodeSlug &&
         other.playbackSpeed == playbackSpeed &&
@@ -443,6 +452,7 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
     String? initialMode,
     Duration? initialPosition,
     String? episodeId,
+    String? podcastId,
     String? podcastSlug,
     String? episodeSlug,
     List<QueueItem>? newQueue,
@@ -469,6 +479,7 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
         hasAudio: audioAvail,
         hasVideo: videoAvail,
         episodeId: episodeId ?? '',
+        podcastId: podcastId ?? '',
         podcastSlug: podcastSlug ?? '',
         episodeSlug: episodeSlug ?? '',
         queue: newQueue ?? state.queue,
@@ -522,6 +533,7 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
       currentPosition: startPos,
       totalDuration: totalDur,
       episodeId: epId,
+      podcastId: podcastId ?? '',
       podcastSlug: podcastSlug ?? '',
       episodeSlug: episodeSlug ?? '',
       playbackSpeed: state.playbackSpeed,
@@ -568,6 +580,15 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
     } else {
       await _audioHandler.pause();
     }
+    unawaited(BkoPosthog.capture('episode_played', properties: {
+      'episodeId': epId,
+      'podcastId': podcastId ?? '',
+      'mode': targetMode,
+    }));
+    unawaited(_ref?.read(localDiscoveryProvider).record({
+      'id': episodeId,
+      'podcast': {'slug': podcastSlug, 'name': showName},
+    }, listened: true));
     return true;
   }
 
@@ -584,6 +605,7 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
         hasAudio: item.hasAudio,
         hasVideo: item.hasVideo,
         episodeId: item.episodeId,
+        podcastId: item.podcastId,
         podcastSlug: item.podcastSlug,
         episodeSlug: item.episodeSlug,
       );
@@ -607,6 +629,7 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
         hasAudio: item.hasAudio,
         hasVideo: item.hasVideo,
         episodeId: item.episodeId,
+        podcastId: item.podcastId,
         podcastSlug: item.podcastSlug,
         episodeSlug: item.episodeSlug,
       );
@@ -667,6 +690,7 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
       hasAudio: nextItem.hasAudio,
       hasVideo: nextItem.hasVideo,
       episodeId: nextItem.episodeId,
+      podcastId: nextItem.podcastId,
       podcastSlug: nextItem.podcastSlug,
       episodeSlug: nextItem.episodeSlug,
       newQueue: remainingQueue,
@@ -921,6 +945,7 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
     bool? hasVideo,
     String? initialMode,
     Duration? initialPosition,
+    String? podcastId,
     String? podcastSlug,
     String? episodeSlug,
     List<QueueItem>? newQueue,
@@ -951,6 +976,7 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
           initialMode: initialMode ?? state.mode,
           initialPosition: initialPosition,
           episodeId: episodeId,
+          podcastId: podcastId ?? state.podcastId,
           podcastSlug: podcastSlug ?? state.podcastSlug,
           episodeSlug: episodeSlug ?? state.episodeSlug,
           newQueue: newQueue,
@@ -979,6 +1005,7 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
       initialMode: initialMode,
       initialPosition: initialPosition,
       episodeId: episodeId,
+      podcastId: podcastId,
       podcastSlug: podcastSlug,
       episodeSlug: episodeSlug,
       newQueue: newQueue,

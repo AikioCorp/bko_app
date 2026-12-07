@@ -1,3 +1,4 @@
+import '../../../core/local_discovery.dart';
 import '../../../core/widgets/episode_publication_label.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -98,6 +99,7 @@ class EpisodeListItem extends ConsumerWidget {
     const goldAccent = BkoTheme.goldAccent;
 
     void handlePlayEpisode() {
+      ref.read(localDiscoveryProvider).record(ep);
       BkoHaptics.light();
       if (onPlay != null) {
         onPlay!();
@@ -119,6 +121,7 @@ class EpisodeListItem extends ConsumerWidget {
             hasAudio: audioUrl != null || downloadTask?.localPath != null,
             hasVideo: videoUrl != null,
             episodeId: episodeId,
+            podcastId: '${ep['podcastId'] ?? podcast?['id'] ?? ''}',
             podcastSlug: podcastSlug,
             episodeSlug: episodeSlug,
           );
@@ -153,6 +156,7 @@ class EpisodeListItem extends ConsumerWidget {
             onLongPress:
                 airy ? () => EpisodeActionsSheet.show(context, ep) : null,
             onTap: () {
+              ref.read(localDiscoveryProvider).record(ep);
               if (podcastSlug.isNotEmpty && episodeSlug.isNotEmpty) {
                 context.push('/podcasts/$podcastSlug/episodes/$episodeSlug');
               } else {

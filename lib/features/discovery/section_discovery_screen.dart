@@ -268,6 +268,7 @@ class _SectionDiscoveryScreenState
           hasAudio: hasAudioTrack,
           hasVideo: videoUrl != null,
           episodeId: episodeId,
+          podcastId: '${ep['podcastId'] ?? ep['podcast']?['id'] ?? ''}',
           podcastSlug: '${ep['podcast']?['slug'] ?? ''}',
           episodeSlug: '${ep['slug'] ?? ''}',
           batchId: batchId,

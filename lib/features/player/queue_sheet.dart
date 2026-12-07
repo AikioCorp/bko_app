@@ -315,6 +315,7 @@ class QueueSheet extends ConsumerWidget {
                                         hasAudio: item.hasAudio,
                                         hasVideo: item.hasVideo,
                                         episodeId: item.episodeId,
+                                        podcastId: item.podcastId,
                                         podcastSlug: item.podcastSlug,
                                         episodeSlug: item.episodeSlug,
                                       );

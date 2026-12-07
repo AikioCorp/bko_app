@@ -580,6 +580,7 @@ class DownloadsScreen extends ConsumerWidget {
               coverUrl: task.coverUrl,
               audioUrl: task.localPath,
               hasAudio: true,
+              podcastId: task.podcastId,
               podcastSlug: task.podcastSlug,
               episodeSlug: task.episodeSlug,
             );
@@ -723,6 +724,7 @@ class DownloadsScreen extends ConsumerWidget {
                   coverUrl: task.coverUrl,
                   audioUrl: task.localPath,
                   hasAudio: true,
+                  podcastId: task.podcastId,
                   podcastSlug: task.podcastSlug,
                   episodeSlug: task.episodeSlug,
                   size: 34,
@@ -844,6 +846,7 @@ class DownloadsScreen extends ConsumerWidget {
                           coverUrl: task.coverUrl,
                           audioUrl: task.localPath,
                           hasAudio: true,
+                          podcastId: task.podcastId,
                           podcastSlug: task.podcastSlug,
                           episodeSlug: task.episodeSlug,
                         );
