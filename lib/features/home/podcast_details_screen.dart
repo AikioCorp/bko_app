@@ -300,7 +300,10 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
     final auth = ref.read(authProvider);
     if (podcastId is! String || podcastId.isEmpty) return;
     if (!auth.isAuthenticated || auth.token == null) {
-      AuthRequiredModal.show(context, actionTitle: 'suivre ce podcast');
+      AuthRequiredModal.show(context, actionTitle: 'suivre ce podcast',
+          onAuthenticated: () {
+        if (mounted) return _toggleFollow();
+      });
       return;
     }
     try {

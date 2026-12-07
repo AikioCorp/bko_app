@@ -194,7 +194,10 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
     final auth = ref.read(authProvider);
     if (episodeId is! String || episodeId.isEmpty) return;
     if (!auth.isAuthenticated || auth.token == null) {
-      AuthRequiredModal.show(context, actionTitle: 'aimer cet épisode');
+      AuthRequiredModal.show(context, actionTitle: 'aimer cet épisode',
+          onAuthenticated: () {
+        if (mounted) return _toggleLike();
+      });
       return;
     }
     if (_isTogglingLike) return;
@@ -238,7 +241,10 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
     final auth = ref.read(authProvider);
     if (episodeId is! String || episodeId.isEmpty) return;
     if (!auth.isAuthenticated || auth.token == null) {
-      AuthRequiredModal.show(context, actionTitle: 'enregistrer cet épisode');
+      AuthRequiredModal.show(context, actionTitle: 'enregistrer cet épisode',
+          onAuthenticated: () {
+        if (mounted) return _toggleSave();
+      });
       return;
     }
     if (_isTogglingSave) return;
@@ -738,7 +744,7 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
                           : isDownloading
                               ? '${((downloadTask?.progress ?? 0) * 100).toInt()}%'
                               : 'Télécharger',
-                      onTap: () {
+                      onTap: () async {
                         if (_episode == null) return;
                         if (isDownloaded) {
                           ref
@@ -752,16 +758,23 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
                           );
                         } else {
                           try {
-                            ref
+                            await ref
                                 .read(downloadProvider.notifier)
                                 .startDownload(_episode!);
+                              if (!context.mounted) return;
                             BkoDownloadToast.show(
                               context,
                               title: _episode?['title'] ?? 'Épisode',
                               podcastName: _episode?['podcast']?['name'],
                             );
                           } on DownloadLimitException {
-                            DownloadLimitDialog.show(context);
+                            if (!context.mounted) return;
+                              DownloadLimitDialog.show(context,
+                                  onAuthenticated: () async {
+                                if (mounted) {
+                                  await ref.read(downloadProvider.notifier).startDownload(_episode!);
+                                }
+                              });
                           }
                         }
                       },

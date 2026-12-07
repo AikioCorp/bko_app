@@ -9,11 +9,13 @@ import '../../core/theme/bko_theme.dart';
 class ForgotPasswordScreen extends StatefulWidget {
   final String? initialEmail;
   final String? initialCode;
+  final VoidCallback? onReturnToLogin;
 
   const ForgotPasswordScreen({
     super.key,
     this.initialEmail,
     this.initialCode,
+    this.onReturnToLogin,
   });
 
   @override
@@ -204,7 +206,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 _infoMessage = null;
               });
             } else {
-              context.pop();
+              if (widget.onReturnToLogin != null) {
+                widget.onReturnToLogin!();
+              } else {
+                context.pop();
+              }
             }
           },
         ),
@@ -598,7 +604,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     const SizedBox(height: 28),
 
                     ElevatedButton(
-                      onPressed: () => context.go('/login'),
+                      onPressed: widget.onReturnToLogin ?? () => context.go('/login'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: BkoTheme.goldAccent,
                         foregroundColor: Colors.black,

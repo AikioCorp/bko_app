@@ -193,7 +193,10 @@ class _EpisodeCommentsSheetState extends ConsumerState<EpisodeCommentsSheet> {
 
     final auth = ref.read(authProvider);
     if (!auth.isAuthenticated || auth.token == null) {
-      AuthRequiredModal.show(context, actionTitle: 'commenter cet épisode');
+      AuthRequiredModal.show(context, actionTitle: 'commenter cet épisode',
+          onAuthenticated: () {
+        if (mounted) return _submitComment();
+      });
       return;
     }
 
@@ -295,7 +298,10 @@ class _EpisodeCommentsSheetState extends ConsumerState<EpisodeCommentsSheet> {
   void _toggleLike(String commentId) {
     final auth = ref.read(authProvider);
     if (!auth.isAuthenticated) {
-      AuthRequiredModal.show(context, actionTitle: 'aimer ce commentaire');
+      AuthRequiredModal.show(context, actionTitle: 'aimer ce commentaire',
+          onAuthenticated: () {
+        if (mounted) return _toggleLike(commentId);
+      });
       return;
     }
 
@@ -324,7 +330,10 @@ class _EpisodeCommentsSheetState extends ConsumerState<EpisodeCommentsSheet> {
   void _onDoubleTapComment(String commentId) {
     final auth = ref.read(authProvider);
     if (!auth.isAuthenticated) {
-      AuthRequiredModal.show(context, actionTitle: 'aimer ce commentaire');
+      AuthRequiredModal.show(context, actionTitle: 'aimer ce commentaire',
+          onAuthenticated: () {
+        if (mounted) return _onDoubleTapComment(commentId);
+      });
       return;
     }
 
@@ -353,7 +362,10 @@ class _EpisodeCommentsSheetState extends ConsumerState<EpisodeCommentsSheet> {
   void _toggleReaction(String commentId, String emoji) {
     final auth = ref.read(authProvider);
     if (!auth.isAuthenticated) {
-      AuthRequiredModal.show(context, actionTitle: 'réagir à ce commentaire');
+      AuthRequiredModal.show(context, actionTitle: 'réagir à ce commentaire',
+          onAuthenticated: () {
+        if (mounted) return _toggleReaction(commentId, emoji);
+      });
       return;
     }
 
@@ -543,7 +555,10 @@ class _EpisodeCommentsSheetState extends ConsumerState<EpisodeCommentsSheet> {
   Future<void> _reportComment(String commentId) async {
     final auth = ref.read(authProvider);
     if (!auth.isAuthenticated || auth.token == null) {
-      AuthRequiredModal.show(context, actionTitle: 'signaler ce commentaire');
+      AuthRequiredModal.show(context, actionTitle: 'signaler ce commentaire',
+          onAuthenticated: () {
+        if (mounted) return _reportComment(commentId);
+      });
       return;
     }
 

@@ -128,7 +128,10 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                   onTap: () {
                     BkoHaptics.light();
                     AuthRequiredModal.show(context,
-                        actionTitle: 'accéder au Studio Créateur');
+                        actionTitle: 'accéder au Studio Créateur',
+                        onAuthenticated: () async {
+                          if (mounted) await _fetchStudioData();
+                        });
                   },
                   child: Container(
                     padding: const EdgeInsets.symmetric(

@@ -115,9 +115,11 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
 
     if (episodeId.isEmpty) return;
     if (!auth.isAuthenticated || auth.token == null) {
-      Navigator.pop(context);
       AuthRequiredModal.show(context,
-          actionTitle: 'enregistrer cet épisode dans votre bibliothèque');
+          actionTitle: 'enregistrer cet épisode dans votre bibliothèque',
+          onAuthenticated: () {
+        if (mounted) return _handleToggleSave();
+      });
       return;
     }
 
@@ -183,7 +185,6 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
   }
 
   void _handleOpenPlaylists() {
-    Navigator.pop(context);
     PlaylistPickerSheet.show(context, widget.episode);
   }
 
@@ -215,10 +216,11 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
     final podcastId = '${podcast?['id'] ?? ep['podcastId'] ?? ''}';
     final podcastName = '${podcast?['name'] ?? 'cette émission'}';
     final auth = ref.read(authProvider);
-    Navigator.pop(context);
-
     if (!auth.isAuthenticated || auth.token == null) {
-      AuthRequiredModal.show(context, actionTitle: 'masquer cette émission');
+      AuthRequiredModal.show(context, actionTitle: 'masquer cette émission',
+          onAuthenticated: () {
+        if (mounted) return _handleHidePodcast();
+      });
       return;
     }
 
@@ -419,7 +421,6 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
             textPri: textPri,
             textSec: textSec,
             onTap: () async {
-              Navigator.pop(context);
               await ref
                   .read(likedEpisodesProvider.notifier)
                   .toggleLike(context, episodeId);
@@ -468,19 +469,25 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
                 subtitle: 'Disponible pour l’écoute hors connexion',
                 textPri: textPri,
                 textSec: textSec,
-                onTap: () {
-                  Navigator.pop(context);
+                onTap: () async {
                   try {
-                    ref
+                    await ref
                         .read(downloadProvider.notifier)
                         .startDownload(widget.episode);
+                    if (!context.mounted) return;
                     BkoDownloadToast.show(
                       context,
                       title: title,
                       podcastName: podcastName,
                     );
                   } on DownloadLimitException {
-                    DownloadLimitDialog.show(context);
+                    if (!context.mounted) return;
+                    DownloadLimitDialog.show(context,
+                        onAuthenticated: () async {
+                      if (mounted) {
+                        await ref.read(downloadProvider.notifier).startDownload(widget.episode);
+                      }
+                    });
                   }
                 },
               ),
