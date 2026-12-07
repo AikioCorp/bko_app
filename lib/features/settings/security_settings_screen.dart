@@ -10,6 +10,7 @@ import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/bko_toast.dart';
 import '../auth/auth_controller.dart';
+import 'widgets/settings_auth_required_view.dart';
 
 /// Écran complet de sécurité et gestion des appareils connectés.
 /// - Changement de mot de passe réel avec validation et bascule afficher/masquer
@@ -209,6 +210,13 @@ class _SecuritySettingsScreenState extends ConsumerState<SecuritySettingsScreen>
         BkoHaptics.success();
       } catch (e) {
         BkoHaptics.error();
+        if (mounted) {
+          BkoToast.showError(
+            context,
+            title: 'Déconnexion impossible',
+            message: 'Impossible de fermer la session de cet appareil.',
+          );
+        }
       } finally {
         if (mounted) setState(() => _isRevoking = false);
       }
@@ -265,6 +273,13 @@ class _SecuritySettingsScreenState extends ConsumerState<SecuritySettingsScreen>
         }
       } catch (e) {
         BkoHaptics.error();
+        if (mounted) {
+          BkoToast.showError(
+            context,
+            title: 'Action impossible',
+            message: 'Impossible de déconnecter les autres appareils.',
+          );
+        }
       } finally {
         if (mounted) setState(() => _isRevoking = false);
       }
@@ -273,6 +288,19 @@ class _SecuritySettingsScreenState extends ConsumerState<SecuritySettingsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final auth = ref.watch(authProvider);
+    if (!auth.isAuthenticated) {
+      return SettingsAuthRequiredView(
+        screenTitle: 'Sécurité & appareils',
+        actionTitle: 'gérer votre sécurité et vos appareils',
+        description:
+            'Connectez-vous pour gérer votre mot de passe, vos appareils actifs et votre historique de connexions.',
+        onAuthenticated: () {
+          if (mounted) _fetchDevices();
+        },
+      );
+    }
+
     return Scaffold(
       backgroundColor: BkoTheme.getBgObsidian(context),
       appBar: AppBar(
@@ -327,11 +355,13 @@ class _SecuritySettingsScreenState extends ConsumerState<SecuritySettingsScreen>
                           ),
                         ),
                         child: Text(
-                          hasPassword ? 'Mot de passe actif' : 'Compte Google',
+                          hasPassword ? 'Mot de passe actif' : 'Sans mot de passe',
                           style: BkoTheme.fontLato(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
-                            color: hasPassword ? BkoTheme.getSuccess(context) : BkoTheme.goldAccent,
+                            color: hasPassword
+                                ? BkoTheme.getSuccess(context)
+                                : BkoTheme.getAccent(context),
                           ),
                         ),
                       ),
@@ -353,7 +383,7 @@ class _SecuritySettingsScreenState extends ConsumerState<SecuritySettingsScreen>
                         children: [
                           if (!hasPassword) ...[
                             Text(
-                              'Vous êtes actuellement connecté avec Google. Définissez un mot de passe personnel pour pouvoir vous connecter directement avec votre e-mail sur tous vos appareils sans Google.',
+                              'Votre compte utilise actuellement une connexion rapide sans mot de passe. Définissez un mot de passe personnel pour pouvoir aussi vous connecter avec votre e-mail sur tous vos appareils.',
                               style: BkoTheme.fontLato(
                                 fontSize: 12,
                                 height: 1.4,
@@ -563,12 +593,16 @@ class _SecuritySettingsScreenState extends ConsumerState<SecuritySettingsScreen>
                                     children: [
                                       Row(
                                         children: [
-                                          Text(
-                                            name,
-                                            style: BkoTheme.fontLato(
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: BkoTheme.getTextPrimary(context),
+                                          Flexible(
+                                            child: Text(
+                                              name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: BkoTheme.fontLato(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: BkoTheme.getTextPrimary(context),
+                                              ),
                                             ),
                                           ),
                                           if (isCurrent) ...[

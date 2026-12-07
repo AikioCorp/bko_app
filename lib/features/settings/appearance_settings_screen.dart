@@ -133,10 +133,10 @@ class AppearanceSettingsScreen extends ConsumerWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
+                Icon(
                   IconsaxPlusLinear.info_circle,
                   size: 20,
-                  color: BkoTheme.goldAccent,
+                  color: BkoTheme.getAccent(context),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -191,6 +191,11 @@ class AppearanceSettingsScreen extends ConsumerWidget {
       AppThemeSetting.amoled => Colors.white54,
     };
 
+    final bool previewIsLight = setting == AppThemeSetting.light ||
+        (setting == AppThemeSetting.system && !isDarkEffective);
+    final Color previewAccent =
+        previewIsLight ? const Color(0xFF805B00) : BkoTheme.goldAccent;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -237,7 +242,7 @@ class AppearanceSettingsScreen extends ConsumerWidget {
               color: previewCard,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: setting == AppThemeSetting.light
+                color: previewIsLight
                     ? const Color(0xFFE2E8F0)
                     : const Color(0xFF262626),
               ),
@@ -248,13 +253,13 @@ class AppearanceSettingsScreen extends ConsumerWidget {
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: BkoTheme.goldAccent.withValues(alpha: 0.2),
+                    color: previewAccent.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Center(
+                  child: Center(
                     child: Icon(
                       IconsaxPlusLinear.music,
-                      color: BkoTheme.goldAccent,
+                      color: previewAccent,
                       size: 20,
                     ),
                   ),

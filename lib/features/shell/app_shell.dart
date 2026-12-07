@@ -21,12 +21,30 @@ class AppShell extends ConsumerStatefulWidget {
   final Widget? child;
   const AppShell({super.key, this.navigationShell, this.child});
 
+  /// Opens the root shell drawer (above the bottom navigation bar), falling
+  /// back to the nearest ancestor [Scaffold] with a drawer when mounted
+  /// standalone in tests.
+  static bool openDrawer(BuildContext context) {
+    final shellState = context.findAncestorStateOfType<_AppShellState>();
+    if (shellState?._scaffoldKey.currentState?.hasDrawer == true) {
+      shellState!._scaffoldKey.currentState!.openDrawer();
+      return true;
+    }
+    final scaffold = Scaffold.maybeOf(context);
+    if (scaffold != null && scaffold.hasDrawer) {
+      scaffold.openDrawer();
+      return true;
+    }
+    return false;
+  }
+
   @override
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
 class _AppShellState extends ConsumerState<AppShell>
     with SingleTickerProviderStateMixin {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
   DateTime? _lastHistorySync;
   String? _lastTrackedEpisodeId;
   Timer? _activityPingTimer;
@@ -175,8 +193,10 @@ class _AppShellState extends ConsumerState<AppShell>
       }
     });
     return Scaffold(
+      key: _scaffoldKey,
       extendBody: true,
       drawer: const BkoDrawer(),
+      drawerEnableOpenDragGesture: defaultTargetPlatform != TargetPlatform.iOS,
       body: Stack(
         children: [
           NotificationListener<ScrollNotification>(

@@ -34,6 +34,7 @@ class _PlaybackPreferencesScreenState extends ConsumerState<PlaybackPreferencesS
   static const _kResumeKey = 'bko_pref_resume_position';
   static const _kFormatKey = 'bko_pref_format';
   static const _kPersonalizationKey = 'bko_pref_personalization';
+  static const _kLanguagesKey = 'bko_pref_languages';
 
   final List<({String code, String name})> _availableLanguages = const [
     (code: 'bm', name: 'Bambara (Bamanankan)'),
@@ -59,6 +60,10 @@ class _PlaybackPreferencesScreenState extends ConsumerState<PlaybackPreferencesS
     _resumePosition = prefs.getBool(_kResumeKey) ?? true;
     _preferredFormat = prefs.getString(_kFormatKey) ?? 'any';
     _personalizationEnabled = prefs.getBool(_kPersonalizationKey) ?? true;
+    final savedLangs = prefs.getStringList(_kLanguagesKey);
+    if (savedLangs != null && savedLangs.isNotEmpty) {
+      _selectedLanguages = List<String>.from(savedLangs);
+    }
 
     final auth = ref.read(authProvider);
     if (auth.isAuthenticated && auth.token != null) {
@@ -87,6 +92,7 @@ class _PlaybackPreferencesScreenState extends ConsumerState<PlaybackPreferencesS
     await prefs.setBool(_kResumeKey, _resumePosition);
     await prefs.setString(_kFormatKey, _preferredFormat);
     await prefs.setBool(_kPersonalizationKey, _personalizationEnabled);
+    await prefs.setStringList(_kLanguagesKey, _selectedLanguages);
 
     final auth = ref.read(authProvider);
     if (auth.isAuthenticated && auth.token != null) {
@@ -182,6 +188,8 @@ class _PlaybackPreferencesScreenState extends ConsumerState<PlaybackPreferencesS
 
   @override
   Widget build(BuildContext context) {
+    final isAuthenticated = ref.watch(authProvider).isAuthenticated;
+    final accent = BkoTheme.getAccent(context);
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
     final surface = BkoTheme.getBgSurface(context);
@@ -205,7 +213,7 @@ class _PlaybackPreferencesScreenState extends ConsumerState<PlaybackPreferencesS
         ),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: BkoTheme.goldAccent))
+          ? Center(child: CircularProgressIndicator(color: accent))
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
               children: [
@@ -248,10 +256,10 @@ class _PlaybackPreferencesScreenState extends ConsumerState<PlaybackPreferencesS
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                               decoration: BoxDecoration(
-                                color: isSelected ? BkoTheme.goldAccent.withValues(alpha: 0.15) : surfaceElevated,
+                                color: isSelected ? accent.withValues(alpha: 0.14) : surfaceElevated,
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
-                                  color: isSelected ? BkoTheme.goldAccent : border,
+                                  color: isSelected ? accent : border,
                                   width: isSelected ? 1.5 : 1,
                                 ),
                               ),
@@ -260,7 +268,7 @@ class _PlaybackPreferencesScreenState extends ConsumerState<PlaybackPreferencesS
                                 style: BkoTheme.fontLato(
                                   fontSize: 12.5,
                                   fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                                  color: isSelected ? BkoTheme.goldAccent : textPri,
+                                  color: isSelected ? accent : textPri,
                                 ),
                               ),
                             ),
@@ -395,55 +403,57 @@ class _PlaybackPreferencesScreenState extends ConsumerState<PlaybackPreferencesS
                   ),
                 ),
 
-                const SizedBox(height: 24),
+                if (isAuthenticated) ...[
+                  const SizedBox(height: 24),
 
-                // 4. Réinitialisation
-                _sectionTitle('GESTION DE L\'ALGORITHME', textSec),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: border),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Remettre à zéro l\'algorithme',
-                              style: BkoTheme.fontLato(fontSize: 13.5, fontWeight: FontWeight.w700, color: textPri),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Efface le profil d\'apprentissage sans affecter votre bibliothèque.',
-                              style: BkoTheme.fontLato(fontSize: 11.5, color: textSec),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      BkoBounceable(
-                        onTap: _resetRecommendations,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: surfaceElevated,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: border),
-                          ),
-                          child: Text(
-                            'Réinitialiser',
-                            style: BkoTheme.fontLato(fontSize: 12, fontWeight: FontWeight.w800, color: textPri),
+                  // 4. Réinitialisation
+                  _sectionTitle('GESTION DE L\'ALGORITHME', textSec),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: border),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Remettre à zéro l\'algorithme',
+                                style: BkoTheme.fontLato(fontSize: 13.5, fontWeight: FontWeight.w700, color: textPri),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Efface le profil d\'apprentissage sans affecter votre bibliothèque.',
+                                style: BkoTheme.fontLato(fontSize: 11.5, color: textSec),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 12),
+                        BkoBounceable(
+                          onTap: _resetRecommendations,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: surfaceElevated,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: border),
+                            ),
+                            child: Text(
+                              'Réinitialiser',
+                              style: BkoTheme.fontLato(fontSize: 12, fontWeight: FontWeight.w800, color: textPri),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                ],
 
                 const SizedBox(height: 32),
 

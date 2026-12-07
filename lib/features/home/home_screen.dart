@@ -14,7 +14,6 @@ import '../player/full_audio_player_sheet.dart';
 import '../shell/shell_providers.dart';
 import 'widgets/hero_banner_slider.dart';
 import 'widgets/bko_app_header.dart';
-import 'widgets/bko_drawer.dart';
 import 'widgets/episode_list_item.dart';
 import 'widgets/episode_actions_sheet.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -490,7 +489,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (homeState.isLoading && !homeState.hasData) {
       return Scaffold(
         backgroundColor: BkoTheme.getBgObsidian(context),
-        drawer: const BkoDrawer(),
         body: const Column(
           children: [
             BkoAppHeader(),
@@ -503,7 +501,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (!homeState.hasData && homeState.error != null) {
       return Scaffold(
         backgroundColor: BkoTheme.getBgObsidian(context),
-        drawer: const BkoDrawer(),
         body: Column(
           children: [
             const BkoAppHeader(),
@@ -663,7 +660,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     return Scaffold(
       backgroundColor: BkoTheme.getBgObsidian(context),
-      drawer: const BkoDrawer(),
       body: Column(
         children: [
           BkoAppHeader(

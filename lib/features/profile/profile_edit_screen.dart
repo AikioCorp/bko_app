@@ -19,6 +19,7 @@ import '../../core/widgets/bko_toast.dart';
 import '../../core/widgets/capitalize_words_input_formatter.dart';
 import '../../core/widgets/phone_number_formatter.dart';
 import '../auth/auth_controller.dart';
+import '../settings/widgets/settings_auth_required_view.dart';
 
 /// Écran moderne et épuré de modification du profil utilisateur.
 /// Conçu selon les règles mobile-designer et les directives strictes de style :
@@ -54,9 +55,16 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
   @override
   void initState() {
     super.initState();
-    final user = ref.read(authProvider).user;
-    _nameController = TextEditingController(text: user?['fullName'] ?? '');
-    _emailController = TextEditingController(text: user?['email'] ?? '');
+    _nameController = TextEditingController();
+    _emailController = TextEditingController();
+    _phoneController = TextEditingController();
+    _bioController = TextEditingController();
+    _populateFromUser(ref.read(authProvider).user);
+  }
+
+  void _populateFromUser(Map<String, dynamic>? user) {
+    _nameController.text = user?['fullName'] ?? '';
+    _emailController.text = user?['email'] ?? '';
     _avatarUrl = user?['avatar'] as String?;
 
     // Initialisation intelligente et robuste du numéro et du pays
@@ -104,16 +112,14 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
         }
       }
     }
-    _phoneController = TextEditingController(
-      text: PhoneNumberTextInputFormatter.formatNumber(
-        initialDigits,
-        _phoneCountry.countryCode,
-      ),
+    _phoneController.text = PhoneNumberTextInputFormatter.formatNumber(
+      initialDigits,
+      _phoneCountry.countryCode,
     );
 
     final creatorProfile = user?['creatorProfile'];
     final bioText = creatorProfile is Map ? (creatorProfile['bio'] ?? '') : '';
-    _bioController = TextEditingController(text: bioText as String);
+    _bioController.text = bioText as String;
   }
 
   @override
@@ -567,6 +573,21 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final auth = ref.watch(authProvider);
+    if (!auth.isAuthenticated) {
+      return SettingsAuthRequiredView(
+        screenTitle: 'Mon compte',
+        actionTitle: 'gérer votre compte',
+        description:
+            'Connectez-vous pour consulter et modifier vos informations personnelles et votre photo de profil.',
+        onAuthenticated: () {
+          if (mounted) {
+            setState(() => _populateFromUser(ref.read(authProvider).user));
+          }
+        },
+      );
+    }
+
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
     final surface = BkoTheme.getBgSurface(context);

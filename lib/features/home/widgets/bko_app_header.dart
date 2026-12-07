@@ -5,6 +5,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import '../../../core/theme/bko_theme.dart';
 import '../../auth/auth_controller.dart';
 import '../../notifications/notification_providers.dart';
+import '../../shell/app_shell.dart';
 
 /// En-tête léger : le profil ouvre le menu, les actions restent accessibles.
 class BkoAppHeader extends ConsumerWidget implements PreferredSizeWidget {
@@ -42,10 +43,12 @@ class BkoAppHeader extends ConsumerWidget implements PreferredSizeWidget {
                     IconButton(
                         tooltip: auth.isAuthenticated
                             ? 'Profil et menu'
-                            : 'Se connecter',
-                        onPressed: () => auth.isAuthenticated
-                            ? Scaffold.of(context).openDrawer()
-                            : context.push('/login'),
+                            : 'Menu et connexion',
+                        onPressed: () {
+                          if (!AppShell.openDrawer(context)) {
+                            context.push('/login');
+                          }
+                        },
                         icon: CircleAvatar(
                             radius: 16,
                             backgroundColor:

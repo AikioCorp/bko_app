@@ -305,24 +305,25 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: Colors.green.withValues(alpha: 0.1),
+                color: BkoTheme.getSuccess(context).withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.green.withValues(alpha: 0.3)),
+                border: Border.all(
+                    color: BkoTheme.getSuccess(context).withValues(alpha: 0.3)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(IconsaxPlusLinear.tick_circle,
-                          color: Colors.green, size: 22),
+                      Icon(IconsaxPlusLinear.tick_circle,
+                          color: BkoTheme.getSuccess(context), size: 22),
                       const SizedBox(width: 10),
                       Text(
                         'Demande enregistrée !',
                         style: BkoTheme.fontLato(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w700,
-                          color: Colors.green,
+                          color: BkoTheme.getSuccess(context),
                         ),
                       ),
                     ],

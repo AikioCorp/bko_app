@@ -11,6 +11,7 @@ import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/bko_toast.dart';
 import '../auth/auth_controller.dart';
+import '../auth/auth_modal.dart';
 import '../studio/studio_access_gate.dart';
 
 /// Écran « Devenir créateur » pour les auditeurs souhaitant lancer leur émission.
@@ -109,8 +110,9 @@ class _BecomeCreatorScreenState extends ConsumerState<BecomeCreatorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final user = ref.watch(authProvider).user;
-    final alreadyCreator = user?['creatorProfile'] != null;
+    final auth = ref.watch(authProvider);
+    final user = auth.user;
+    final alreadyCreator = auth.isAuthenticated && user?['creatorProfile'] != null;
 
     if (alreadyCreator) {
       return Scaffold(
@@ -296,178 +298,250 @@ class _BecomeCreatorScreenState extends ConsumerState<BecomeCreatorScreen> {
 
           const SizedBox(height: 24),
 
-          // Formulaire d'inscription créateur
-          Text(
-            'VOTRE PROFIL CRÉATEUR',
-            style: BkoTheme.fontLato(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.1,
-              color: BkoTheme.getTextMuted(context),
-            ),
-          ),
-          const SizedBox(height: 10),
-
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: BkoTheme.getBgSurface(context),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: BkoTheme.getBorderSubtle(context)),
-            ),
-            child: Form(
-              key: _formKey,
+          if (!auth.isAuthenticated) ...[
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: BkoTheme.getBgSurface(context),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: BkoTheme.getBorderSubtle(context)),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Nom public du créateur *',
+                    'Connectez-vous pour continuer',
                     style: BkoTheme.fontLato(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: BkoTheme.getTextSecondary(context),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: BkoTheme.getTextPrimary(context),
                     ),
                   ),
                   const SizedBox(height: 6),
-                  TextFormField(
-                    controller: _nameController,
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty || v.trim().length > 100)
-                            ? 'Indiquez un nom public (100 caractères maximum)'
-                            : null,
-                    style: BkoTheme.fontLato(
-                      fontSize: 13.5,
-                      color: BkoTheme.getTextPrimary(context),
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'Ex: Studio Bamako, Fatou Diarra...',
-                      filled: true,
-                      fillColor: BkoTheme.getBgSurfaceElevated(context),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(
-                            color: BkoTheme.getBorderSubtle(context)),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 12),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
                   Text(
-                    'Présentation (facultative)',
+                    'Créez un compte ou connectez-vous pour activer votre profil créateur et accéder gratuitement au Studio.',
                     style: BkoTheme.fontLato(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 12.5,
                       color: BkoTheme.getTextSecondary(context),
+                      height: 1.4,
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  TextFormField(
-                    controller: _bioController,
-                    maxLines: 3,
-                    validator: (v) => (v != null && v.trim().length > 2000)
-                        ? 'Présentation trop longue (2 000 caractères maximum)'
-                        : null,
-                    style: BkoTheme.fontLato(
-                      fontSize: 13.5,
-                      color: BkoTheme.getTextPrimary(context),
-                    ),
-                    decoration: InputDecoration(
-                      hintText:
-                          'De quoi parlent vos émissions ? Quel est votre public ?',
-                      filled: true,
-                      fillColor: BkoTheme.getBgSurfaceElevated(context),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(
-                            color: BkoTheme.getBorderSubtle(context)),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        BkoHaptics.light();
+                        AuthRequiredModal.show(
+                          context,
+                          actionTitle: 'devenir créateur',
+                          onAuthenticated: () {
+                            if (mounted && _nameController.text.trim().isEmpty) {
+                              final fullName =
+                                  ref.read(authProvider).user?['fullName']
+                                      as String?;
+                              if (fullName != null && fullName.isNotEmpty) {
+                                _nameController.text = fullName;
+                              }
+                            }
+                          },
+                        );
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: BkoTheme.getPrimaryButtonBg(context),
+                        foregroundColor: BkoTheme.getPrimaryButtonText(context),
+                        elevation: 0,
+                        minimumSize: const Size.fromHeight(48),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 12),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Site web ou réseau social (facultatif)',
-                    style: BkoTheme.fontLato(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: BkoTheme.getTextSecondary(context),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  TextFormField(
-                    controller: _websiteController,
-                    keyboardType: TextInputType.url,
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) return null;
-                      final url = Uri.tryParse(value.trim());
-                      return url != null &&
-                              url.host.isNotEmpty &&
-                              ['http', 'https'].contains(url.scheme)
-                          ? null
-                          : 'Indiquez un lien complet https://…';
-                    },
-                    style: BkoTheme.fontLato(
-                      fontSize: 13.5,
-                      color: BkoTheme.getTextPrimary(context),
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'https://...',
-                      filled: true,
-                      fillColor: BkoTheme.getBgSurfaceElevated(context),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(
-                            color: BkoTheme.getBorderSubtle(context)),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 12),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  if (_submitError != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(_submitError!,
-                          style: TextStyle(
-                              color: Theme.of(context).colorScheme.error)),
-                    ),
-                  BkoBounceable(
-                    onTap: _isSubmitting ? null : _handleSubmit,
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      decoration: BoxDecoration(
-                        color: BkoTheme.goldAccent,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Center(
-                        child: _isSubmitting
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor:
-                                      AlwaysStoppedAnimation(Colors.black),
-                                ),
-                              )
-                            : Text(
-                                'Activer mon profil créateur',
-                                style: BkoTheme.fontLato(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.black,
-                                ),
-                              ),
+                      child: Text(
+                        'Se connecter / Créer un compte',
+                        style: BkoTheme.fontLato(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
                 ],
               ),
             ),
-          ),
+          ] else ...[
+            // Formulaire d'inscription créateur
+            Text(
+              'VOTRE PROFIL CRÉATEUR',
+              style: BkoTheme.fontLato(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.1,
+                color: BkoTheme.getTextMuted(context),
+              ),
+            ),
+            const SizedBox(height: 10),
+
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: BkoTheme.getBgSurface(context),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: BkoTheme.getBorderSubtle(context)),
+              ),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Nom public du créateur *',
+                      style: BkoTheme.fontLato(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: BkoTheme.getTextSecondary(context),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextFormField(
+                      controller: _nameController,
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty || v.trim().length > 100)
+                              ? 'Indiquez un nom public (100 caractères maximum)'
+                              : null,
+                      style: BkoTheme.fontLato(
+                        fontSize: 13.5,
+                        color: BkoTheme.getTextPrimary(context),
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'Ex: Studio Bamako, Fatou Diarra...',
+                        filled: true,
+                        fillColor: BkoTheme.getBgSurfaceElevated(context),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(
+                              color: BkoTheme.getBorderSubtle(context)),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Présentation (facultative)',
+                      style: BkoTheme.fontLato(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: BkoTheme.getTextSecondary(context),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextFormField(
+                      controller: _bioController,
+                      maxLines: 3,
+                      validator: (v) => (v != null && v.trim().length > 2000)
+                          ? 'Présentation trop longue (2 000 caractères maximum)'
+                          : null,
+                      style: BkoTheme.fontLato(
+                        fontSize: 13.5,
+                        color: BkoTheme.getTextPrimary(context),
+                      ),
+                      decoration: InputDecoration(
+                        hintText:
+                            'De quoi parlent vos émissions ? Quel est votre public ?',
+                        filled: true,
+                        fillColor: BkoTheme.getBgSurfaceElevated(context),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(
+                              color: BkoTheme.getBorderSubtle(context)),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Site web ou réseau social (facultatif)',
+                      style: BkoTheme.fontLato(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: BkoTheme.getTextSecondary(context),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextFormField(
+                      controller: _websiteController,
+                      keyboardType: TextInputType.url,
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) return null;
+                        final url = Uri.tryParse(value.trim());
+                        return url != null &&
+                                url.host.isNotEmpty &&
+                                ['http', 'https'].contains(url.scheme)
+                            ? null
+                            : 'Indiquez un lien complet https://…';
+                      },
+                      style: BkoTheme.fontLato(
+                        fontSize: 13.5,
+                        color: BkoTheme.getTextPrimary(context),
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'https://...',
+                        filled: true,
+                        fillColor: BkoTheme.getBgSurfaceElevated(context),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(
+                              color: BkoTheme.getBorderSubtle(context)),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    if (_submitError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Text(_submitError!,
+                            style: TextStyle(
+                                color: Theme.of(context).colorScheme.error)),
+                      ),
+                    BkoBounceable(
+                      onTap: _isSubmitting ? null : _handleSubmit,
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        decoration: BoxDecoration(
+                          color: BkoTheme.goldAccent,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Center(
+                          child: _isSubmitting
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    valueColor:
+                                        AlwaysStoppedAnimation(Colors.black),
+                                  ),
+                                )
+                              : Text(
+                                  'Activer mon profil créateur',
+                                  style: BkoTheme.fontLato(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.black,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

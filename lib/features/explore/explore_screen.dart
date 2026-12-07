@@ -12,8 +12,8 @@ import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/equalizer_loader.dart';
 import '../../core/widgets/skeleton_loaders.dart';
 import '../auth/auth_controller.dart';
-import '../home/widgets/bko_drawer.dart';
 import '../home/widgets/episode_list_item.dart';
+import '../shell/app_shell.dart';
 import '../shell/shell_providers.dart';
 
 class ExploreScreen extends ConsumerStatefulWidget {
@@ -51,7 +51,6 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   late String _selectedDuration; // 'ALL', 'SHORT', 'MEDIUM', 'LONG'
   late String _sortOrder; // 'recent', 'oldest', 'popular'
   String _query = '';
-  final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   bool _isLoading = true;
   bool _isLoadingMore = false;
@@ -341,9 +340,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         _query.isNotEmpty;
 
     return Scaffold(
-      key: _scaffoldKey,
       backgroundColor: BkoTheme.getBgObsidian(context),
-      drawer: const BkoDrawer(),
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -384,11 +381,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                         BkoBounceable(
                           onTap: () {
                             BkoHaptics.light();
-                            if (_scaffoldKey.currentState?.hasDrawer == true) {
-                              _scaffoldKey.currentState?.openDrawer();
-                            } else {
-                              Scaffold.maybeOf(context)?.openDrawer();
-                            }
+                            AppShell.openDrawer(context);
                           },
                           child: Container(
                             width: 44,

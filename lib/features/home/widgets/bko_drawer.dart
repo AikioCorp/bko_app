@@ -6,35 +6,65 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import '../../../core/routing/app_router.dart';
 import '../../../core/theme/bko_theme.dart';
-import '../../../core/widgets/bko_bounceable.dart';
 import '../../../core/widgets/bko_haptics.dart';
 import '../../auth/auth_controller.dart';
+import '../../auth/auth_modal.dart';
 
-/// Menu tiroir (Hamburger Drawer) pour auditeur connecté.
-/// Respecte scrupuleusement les exigences du projet et les règles mobile-designer :
-/// - En-tête : Avatar, Nom affiché, « Voir mon profil »
-/// - 9 Entrées dédiées ouvrant des pages réellement fonctionnelles :
-///   1. Mon compte (/account)
-///   2. Préférences d’écoute (/settings/playback)
-///   3. Apparence (/settings/appearance)
-///   4. Téléchargements et stockage (/settings/downloads)
-///   5. Préférences de notifications (/settings/notifications)
-///   6. Sécurité et appareils (/settings/security)
-///   7. Confidentialité et données (/settings/privacy)
-///   8. Aide et assistance (/settings/help)
-///   9. À propos (/settings/about)
-/// - Actions séparées en bas :
-///   * Devenir créateur (/become-creator) ou Mon studio (/studio) si autorisé
-///   * Se déconnecter
-/// - Fermeture propre du panneau avant toute navigation
-/// - Zéro ombre, zéro dégradé, cibles tactiles >= 48px
+/// Menu tiroir (Hamburger Drawer) adaptatif (invité & connecté).
+/// - Invité : accès aux réglages locaux/publics + CTA « Se connecter / Créer un compte »,
+///   aucun bouton « Se déconnecter » ni accès aux écrans de compte sans connexion.
+/// - Connecté : accès complet au profil, compte, préférences, studio/devenir créateur et déconnexion.
+/// - Contraste adapté en mode clair & sombre via `BkoTheme.getAccent(context)`.
+/// - Zéro ombre, zéro dégradé, cibles tactiles >= 48px.
 class BkoDrawer extends ConsumerWidget {
   const BkoDrawer({super.key});
 
   void _navigateTo(BuildContext context, String path) {
+    final router = GoRouter.maybeOf(context);
     Navigator.of(context).pop();
-    BkoHaptics.light();
-    context.push(path);
+    if (router != null) {
+      router.push(path);
+    } else {
+      appRouter.push(path);
+    }
+  }
+
+  void _goTo(BuildContext context, String path) {
+    final router = GoRouter.maybeOf(context);
+    Navigator.of(context).pop();
+    if (router != null) {
+      router.go(path);
+    } else {
+      appRouter.go(path);
+    }
+  }
+
+  void _requireAuthAndNavigate(
+    BuildContext context, {
+    required String actionTitle,
+    required String path,
+  }) {
+    final hostContext =
+        Scaffold.maybeOf(context)?.context ?? rootNavigatorKey.currentContext;
+    final router = GoRouter.maybeOf(context);
+    Navigator.of(context).pop();
+    if (hostContext != null && hostContext.mounted) {
+      AuthRequiredModal.show(
+        hostContext,
+        actionTitle: actionTitle,
+        onAuthenticated: () {
+          if (router != null) {
+            router.push(path);
+          } else {
+            appRouter.push(path);
+          }
+        },
+      );
+    } else if (router != null) {
+      router.push('/login?redirect=${Uri.encodeQueryComponent(path)}');
+    } else {
+      appRouter.push('/login?redirect=${Uri.encodeQueryComponent(path)}');
+    }
   }
 
   Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
@@ -42,6 +72,10 @@ class BkoDrawer extends ConsumerWidget {
     final border = BkoTheme.getBorderSubtle(context);
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
+    final errorColor = Theme.of(context).colorScheme.error;
+    final onErrorColor = Theme.of(context).colorScheme.onError;
+    final authNotifier = ref.read(authProvider.notifier);
+    final router = GoRouter.maybeOf(context);
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -54,7 +88,7 @@ class BkoDrawer extends ConsumerWidget {
         ),
         title: Row(
           children: [
-            Icon(IconsaxPlusLinear.logout, color: Theme.of(context).colorScheme.error, size: 22),
+            Icon(IconsaxPlusLinear.logout, color: errorColor, size: 22),
             const SizedBox(width: 10),
             Text(
               'Déconnexion',
@@ -75,16 +109,21 @@ class BkoDrawer extends ConsumerWidget {
             onPressed: () => Navigator.of(ctx).pop(false),
             child: Text(
               'Annuler',
-              style: BkoTheme.fontLato(color: textSec, fontWeight: FontWeight.w700),
+              style: BkoTheme.fontLato(
+                color: textSec,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
+              backgroundColor: errorColor,
+              foregroundColor: onErrorColor,
               elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
             child: Text(
               'Se déconnecter',
@@ -100,21 +139,36 @@ class BkoDrawer extends ConsumerWidget {
         Navigator.of(context).maybePop();
       }
       BkoHaptics.medium();
-      await ref.read(authProvider.notifier).logout();
-      appRouter.go('/');
+      await authNotifier.logout();
+      if (router != null) {
+        router.go('/');
+      } else if (rootNavigatorKey.currentContext != null) {
+        appRouter.go('/');
+      }
     }
+  }
+
+  String _resolveDisplayName(Map<String, dynamic>? user) {
+    final fullName = user?['fullName']?.toString().trim() ?? '';
+    if (fullName.isNotEmpty) return fullName;
+    final name = user?['name']?.toString().trim() ?? '';
+    if (name.isNotEmpty) return name;
+    return 'Auditeur';
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authProvider);
-    final user = auth.user ?? {};
-    final fullName = user['fullName'] ?? user['name'] ?? 'Auditeur';
-    final avatarUrl = (user['avatar'] as String?)?.trim() ?? '';
-    final roles = (user['roles'] as List?)?.map((r) => '$r'.toUpperCase()).toList() ?? [];
-    final isCreator = roles.contains('CREATOR') || user['creatorProfile'] != null;
+    final isAuthenticated = auth.isAuthenticated;
+    final user = auth.user;
+    final displayName = isAuthenticated ? _resolveDisplayName(user) : 'Invité';
+    final avatarUrl =
+        isAuthenticated ? ((user?['avatar'] as String?)?.trim() ?? '') : '';
+    final canAccessStudio = isAuthenticated && auth.canAccessStudio;
 
     final textPri = BkoTheme.getTextPrimary(context);
+    final textSec = BkoTheme.getTextSecondary(context);
+    final accent = BkoTheme.getAccent(context);
     final surfaceElevated = BkoTheme.getBgSurfaceElevated(context);
     final border = BkoTheme.getBorderSubtle(context);
 
@@ -124,96 +178,128 @@ class BkoDrawer extends ConsumerWidget {
       child: SafeArea(
         child: Column(
           children: [
-            // En-tête : Avatar, Nom affiché, et « Voir mon profil »
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: border)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: surfaceElevated,
-                      border: Border.all(color: border, width: 1.5),
-                    ),
-                    child: ClipOval(
-                      child: avatarUrl.isNotEmpty
-                          ? CachedNetworkImage(
-                              imageUrl: avatarUrl,
-                              fit: BoxFit.cover,
-                              errorWidget: (_, __, ___) => _buildAvatarInitial(context, fullName),
-                            )
-                          : _buildAvatarInitial(context, fullName),
-                    ),
+            // En-tête : Avatar, Nom affiché, et lien profil ou connexion (cible tactile complète >= 48px)
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () {
+                  BkoHaptics.light();
+                  if (isAuthenticated) {
+                    _goTo(context, '/profile');
+                  } else {
+                    _navigateTo(context, '/login');
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: border)),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          fullName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: BkoTheme.fontLato(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: textPri,
-                          ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: surfaceElevated,
+                          border: Border.all(color: border, width: 1.5),
                         ),
-                        const SizedBox(height: 4),
-                        BkoBounceable(
-                          onTap: () {
-                            Navigator.of(context).pop();
-                            BkoHaptics.light();
-                            context.go('/profile');
-                          },
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Row(
+                        child: ClipOval(
+                          child: isAuthenticated
+                              ? (avatarUrl.isNotEmpty
+                                  ? CachedNetworkImage(
+                                      imageUrl: avatarUrl,
+                                      fit: BoxFit.cover,
+                                      errorWidget: (_, __, ___) =>
+                                          _buildAvatarInitial(
+                                              context, displayName),
+                                    )
+                                  : _buildAvatarInitial(context, displayName))
+                              : Center(
+                                  child: Icon(
+                                    IconsaxPlusLinear.user,
+                                    size: 22,
+                                    color: accent,
+                                  ),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: BkoTheme.fontLato(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: textPri,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  'Voir mon profil',
-                                  style: BkoTheme.fontLato(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: BkoTheme.getAccent(context),
+                                Flexible(
+                                  child: Text(
+                                    isAuthenticated
+                                        ? 'Voir mon profil'
+                                        : 'Se connecter / Créer un compte',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: BkoTheme.fontLato(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: accent,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 4),
                                 Icon(
                                   IconsaxPlusLinear.arrow_right_3,
                                   size: 12,
-                                  color: BkoTheme.getAccent(context),
+                                  color: accent,
                                 ),
                               ],
                             ),
-                          ),
+                            if (!isAuthenticated) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Synchronisez vos favoris et abonnements',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: BkoTheme.fontLato(
+                                  fontSize: 11,
+                                  color: textSec,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
 
-            // Entrées de navigation (9 pages fonctionnelles)
+            // Entrées de navigation
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
                 children: [
-                  _buildDrawerItem(
-                    context: context,
-                    icon: IconsaxPlusLinear.user,
-                    label: 'Mon compte',
-                    onTap: () => _navigateTo(context, '/account'),
-                  ),
+                  if (isAuthenticated)
+                    _buildDrawerItem(
+                      context: context,
+                      icon: IconsaxPlusLinear.user,
+                      label: 'Mon compte',
+                      onTap: () => _navigateTo(context, '/account'),
+                    ),
                   _buildDrawerItem(
                     context: context,
                     icon: IconsaxPlusLinear.music_filter,
@@ -232,24 +318,27 @@ class BkoDrawer extends ConsumerWidget {
                     label: 'Téléchargements et stockage',
                     onTap: () => _navigateTo(context, '/settings/downloads'),
                   ),
-                  _buildDrawerItem(
-                    context: context,
-                    icon: IconsaxPlusLinear.notification_bing,
-                    label: 'Préférences de notifications',
-                    onTap: () => _navigateTo(context, '/settings/notifications'),
-                  ),
-                  _buildDrawerItem(
-                    context: context,
-                    icon: IconsaxPlusLinear.shield_security,
-                    label: 'Sécurité et appareils',
-                    onTap: () => _navigateTo(context, '/settings/security'),
-                  ),
-                  _buildDrawerItem(
-                    context: context,
-                    icon: IconsaxPlusLinear.lock,
-                    label: 'Confidentialité et données',
-                    onTap: () => _navigateTo(context, '/settings/privacy'),
-                  ),
+                  if (isAuthenticated) ...[
+                    _buildDrawerItem(
+                      context: context,
+                      icon: IconsaxPlusLinear.notification_bing,
+                      label: 'Préférences de notifications',
+                      onTap: () =>
+                          _navigateTo(context, '/settings/notifications'),
+                    ),
+                    _buildDrawerItem(
+                      context: context,
+                      icon: IconsaxPlusLinear.shield_security,
+                      label: 'Sécurité et appareils',
+                      onTap: () => _navigateTo(context, '/settings/security'),
+                    ),
+                    _buildDrawerItem(
+                      context: context,
+                      icon: IconsaxPlusLinear.lock,
+                      label: 'Confidentialité et données',
+                      onTap: () => _navigateTo(context, '/settings/privacy'),
+                    ),
+                  ],
                   _buildDrawerItem(
                     context: context,
                     icon: IconsaxPlusLinear.message_question,
@@ -266,7 +355,7 @@ class BkoDrawer extends ConsumerWidget {
               ),
             ),
 
-            // Actions séparées en bas : Devenir créateur / Mon studio, et Se déconnecter
+            // Actions séparées en bas : Devenir créateur / Mon studio, et Se déconnecter / Se connecter
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
               decoration: BoxDecoration(
@@ -274,12 +363,12 @@ class BkoDrawer extends ConsumerWidget {
               ),
               child: Column(
                 children: [
-                  if (isCreator)
+                  if (canAccessStudio)
                     _buildDrawerItem(
                       context: context,
                       icon: IconsaxPlusLinear.microphone_2,
                       label: 'Mon studio créateur',
-                      accentColor: BkoTheme.goldAccent,
+                      accentColor: accent,
                       onTap: () => _navigateTo(context, '/studio'),
                     )
                   else
@@ -287,16 +376,35 @@ class BkoDrawer extends ConsumerWidget {
                       context: context,
                       icon: IconsaxPlusLinear.microphone_2,
                       label: 'Devenir créateur',
-                      accentColor: BkoTheme.goldAccent,
-                      onTap: () => _navigateTo(context, '/become-creator'),
+                      accentColor: accent,
+                      onTap: () {
+                        if (isAuthenticated) {
+                          _navigateTo(context, '/become-creator');
+                        } else {
+                          _requireAuthAndNavigate(
+                            context,
+                            actionTitle: 'devenir créateur',
+                            path: '/become-creator',
+                          );
+                        }
+                      },
                     ),
-                  _buildDrawerItem(
-                    context: context,
-                    icon: IconsaxPlusLinear.logout,
-                    label: 'Se déconnecter',
-                    accentColor: Theme.of(context).colorScheme.error,
-                    onTap: () => _confirmLogout(context, ref),
-                  ),
+                  if (isAuthenticated)
+                    _buildDrawerItem(
+                      context: context,
+                      icon: IconsaxPlusLinear.logout,
+                      label: 'Se déconnecter',
+                      accentColor: Theme.of(context).colorScheme.error,
+                      onTap: () => _confirmLogout(context, ref),
+                    )
+                  else
+                    _buildDrawerItem(
+                      context: context,
+                      icon: IconsaxPlusLinear.login,
+                      label: 'Se connecter / Créer un compte',
+                      accentColor: textPri,
+                      onTap: () => _navigateTo(context, '/login'),
+                    ),
                 ],
               ),
             ),
@@ -307,7 +415,9 @@ class BkoDrawer extends ConsumerWidget {
   }
 
   Widget _buildAvatarInitial(BuildContext context, String name) {
-    final initial = name.trim().isNotEmpty ? name.trim().substring(0, 1).toUpperCase() : 'A';
+    final initial = name.trim().isNotEmpty
+        ? name.trim().characters.first.toUpperCase()
+        : 'A';
     return Center(
       child: Text(
         initial,
@@ -358,7 +468,7 @@ class BkoDrawer extends ConsumerWidget {
                 Icon(
                   IconsaxPlusLinear.arrow_right_3,
                   size: 15,
-                  color: color.withValues(alpha: 0.35),
+                  color: color.withValues(alpha: 0.45),
                 ),
               ],
             ),

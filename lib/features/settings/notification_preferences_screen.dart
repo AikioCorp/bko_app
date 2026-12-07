@@ -12,6 +12,7 @@ import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/bko_toast.dart';
 import '../../core/widgets/notification_permission_primer.dart';
 import '../auth/auth_controller.dart';
+import 'widgets/settings_auth_required_view.dart';
 
 /// Écran des préférences de notifications selon les exigences du projet :
 /// - Catégories : Nouveaux épisodes des émissions suivies, recommandations & temps forts, communications éditoriales
@@ -66,8 +67,7 @@ class _NotificationPreferencesScreenState
     BkoHaptics.light();
     await NotificationPermissionPrimer.show(context, force: true);
     if (mounted) {
-      final settings = await FirebaseMessaging.instance.getNotificationSettings();
-      setState(() => _systemPermissionStatus = settings.authorizationStatus);
+      await _checkSystemPermission();
     }
   }
 
@@ -116,6 +116,21 @@ class _NotificationPreferencesScreenState
 
   @override
   Widget build(BuildContext context) {
+    final auth = ref.watch(authProvider);
+    if (!auth.isAuthenticated) {
+      return SettingsAuthRequiredView(
+        screenTitle: 'Notifications',
+        actionTitle: 'gérer vos notifications',
+        description:
+            'Connectez-vous pour personnaliser vos alertes push, e-mails et recommandations.',
+        onAuthenticated: () {
+          if (mounted) {
+            setState(_loadInitialPreferences);
+          }
+        },
+      );
+    }
+
     return Scaffold(
       backgroundColor: BkoTheme.getBgObsidian(context),
       appBar: AppBar(
@@ -139,9 +154,9 @@ class _NotificationPreferencesScreenState
           _buildSystemPermissionCard(context),
           const SizedBox(height: 24),
 
-          // Section Canaux
+          // Section Préférences d'alerte (3 préférences distinctes synchronisées avec le serveur)
           Text(
-            'CANAUX D\'ALERTE',
+            'PRÉFÉRENCES D\'ALERTE',
             style: BkoTheme.fontLato(
               fontSize: 12,
               fontWeight: FontWeight.w700,
@@ -161,8 +176,8 @@ class _NotificationPreferencesScreenState
               children: [
                 _buildSwitchTile(
                   context: context,
-                  title: 'Notifications Push',
-                  subtitle: 'Recevez les alertes en temps réel directement sur cet appareil.',
+                  title: 'Nouveaux épisodes (Push)',
+                  subtitle: 'Recevez une notification dès qu\'une émission suivie publie un épisode.',
                   icon: IconsaxPlusLinear.notification_bing,
                   value: _pushNewEpisodes,
                   onChanged: (val) {
@@ -182,45 +197,6 @@ class _NotificationPreferencesScreenState
                     setState(() => _emailNewEpisodes = val);
                     _savePreferences();
                   },
-                  isLast: true,
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 24),
-
-          // Section Catégories de contenu
-          Text(
-            'CATÉGORIES DE CONTENU',
-            style: BkoTheme.fontLato(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.1,
-              color: BkoTheme.getTextMuted(context),
-            ),
-          ),
-          const SizedBox(height: 10),
-
-          Container(
-            decoration: BoxDecoration(
-              color: BkoTheme.getBgSurface(context),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: BkoTheme.getBorderSubtle(context)),
-            ),
-            child: Column(
-              children: [
-                _buildSwitchTile(
-                  context: context,
-                  title: 'Nouveaux épisodes suivis',
-                  subtitle: 'Alerte dès qu\'une émission que vous suivez publie un nouvel épisode.',
-                  icon: IconsaxPlusLinear.play_circle,
-                  value: _pushNewEpisodes,
-                  onChanged: (val) {
-                    setState(() => _pushNewEpisodes = val);
-                    _savePreferences();
-                  },
-                  isFirst: true,
                 ),
                 Divider(height: 1, thickness: 1, color: BkoTheme.getBorderSubtle(context)),
                 _buildSwitchTile(
@@ -273,6 +249,8 @@ class _NotificationPreferencesScreenState
     final isAuthorized =
         _systemPermissionStatus == AuthorizationStatus.authorized ||
         _systemPermissionStatus == AuthorizationStatus.provisional;
+    final accent = BkoTheme.getAccent(context);
+    final success = BkoTheme.getSuccess(context);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -280,7 +258,7 @@ class _NotificationPreferencesScreenState
         color: BkoTheme.getBgSurface(context),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isAuthorized ? BkoTheme.getBorderSubtle(context) : BkoTheme.goldAccent.withValues(alpha: 0.5),
+          color: isAuthorized ? BkoTheme.getBorderSubtle(context) : accent.withValues(alpha: 0.45),
         ),
       ),
       child: Column(
@@ -293,8 +271,8 @@ class _NotificationPreferencesScreenState
                 height: 38,
                 decoration: BoxDecoration(
                   color: isAuthorized
-                      ? Colors.green.withValues(alpha: 0.15)
-                      : BkoTheme.goldAccent.withValues(alpha: 0.15),
+                      ? success.withValues(alpha: 0.14)
+                      : accent.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Center(
@@ -303,7 +281,7 @@ class _NotificationPreferencesScreenState
                         ? IconsaxPlusLinear.tick_circle
                         : IconsaxPlusLinear.notification_status,
                     size: 20,
-                    color: isAuthorized ? Colors.green : BkoTheme.goldAccent,
+                    color: isAuthorized ? success : accent,
                   ),
                 ),
               ),
@@ -326,7 +304,7 @@ class _NotificationPreferencesScreenState
                           : 'Non autorisées ou en attente',
                       style: BkoTheme.fontLato(
                         fontSize: 12,
-                        color: isAuthorized ? Colors.green : BkoTheme.goldAccent,
+                        color: isAuthorized ? success : accent,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

@@ -14,8 +14,8 @@ import '../auth/auth_controller.dart';
 import '../admin/admin_users_screen.dart';
 import '../discovery/suggest_show_sheet.dart';
 import '../downloads/download_manager.dart';
-import '../home/widgets/bko_drawer.dart';
 import '../library/library_screen.dart';
+import '../shell/app_shell.dart';
 import '../shell/shell_providers.dart';
 
 /// Dashboard « Mon espace » personnel de l'auditeur connecté.
@@ -37,7 +37,6 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
-  final _scaffoldKey = GlobalKey<ScaffoldState>();
   int _followingCount = 0;
   int _savedCount = 0;
   int _playlistsCount = 0;
@@ -244,19 +243,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     });
 
     return Scaffold(
-      key: _scaffoldKey,
       backgroundColor: BkoTheme.getBgObsidian(context),
-      drawer: const BkoDrawer(),
       appBar: AppBar(
         leading: auth.isAuthenticated
             ? BkoBounceable(
                 onTap: () {
                   BkoHaptics.light();
-                  if (_scaffoldKey.currentState?.hasDrawer == true) {
-                    _scaffoldKey.currentState?.openDrawer();
-                  } else {
-                    Scaffold.maybeOf(context)?.openDrawer();
-                  }
+                  AppShell.openDrawer(context);
                 },
                 child: Container(
                   width: 44,

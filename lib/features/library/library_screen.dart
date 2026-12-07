@@ -12,8 +12,8 @@ import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/bko_toast.dart';
 import '../../core/widgets/skeleton_loaders.dart';
 import '../auth/auth_controller.dart';
-import '../home/widgets/bko_drawer.dart';
 import '../home/widgets/episode_list_item.dart';
+import '../shell/app_shell.dart';
 import '../shell/shell_providers.dart';
 
 /// Signal global pour forcer la synchronisation de la bibliothèque
@@ -29,7 +29,6 @@ class LibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
-  final _scaffoldKey = GlobalKey<ScaffoldState>();
   int _tab = 0; // 0 = enregistrés, 1 = aimés, 2 = suivis, 3 = historique, 4 = playlists
   bool _loading = false;
   String? _errorMessage;
@@ -379,9 +378,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     }
 
     return Scaffold(
-      key: _scaffoldKey,
       backgroundColor: BkoTheme.getBgObsidian(context),
-      drawer: const BkoDrawer(),
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -397,11 +394,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   BkoBounceable(
                     onTap: () {
                       BkoHaptics.light();
-                      if (_scaffoldKey.currentState?.hasDrawer == true) {
-                        _scaffoldKey.currentState?.openDrawer();
-                      } else {
-                        Scaffold.maybeOf(context)?.openDrawer();
-                      }
+                      AppShell.openDrawer(context);
                     },
                     child: Container(
                       width: 44,

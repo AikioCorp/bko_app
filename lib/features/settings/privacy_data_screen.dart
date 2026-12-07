@@ -13,6 +13,7 @@ import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/bko_toast.dart';
 import '../auth/auth_controller.dart';
+import 'widgets/settings_auth_required_view.dart';
 
 /// Écran complet de gestion de la confidentialité, des données personnelles et de la suppression du compte.
 /// - Explications claires et transparentes
@@ -80,6 +81,13 @@ class _PrivacyDataScreenState extends ConsumerState<PrivacyDataScreen> {
         }
       } catch (e) {
         BkoHaptics.error();
+        if (mounted) {
+          BkoToast.showError(
+            context,
+            title: 'Effacement impossible',
+            message: 'Impossible d\'effacer l\'historique pour le moment.',
+          );
+        }
       } finally {
         if (mounted) setState(() => _isClearingHistory = false);
       }
@@ -140,6 +148,7 @@ class _PrivacyDataScreenState extends ConsumerState<PrivacyDataScreen> {
 
     final passwordCtrl = TextEditingController();
 
+    try {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -170,13 +179,19 @@ class _PrivacyDataScreenState extends ConsumerState<PrivacyDataScreen> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.1),
+                  color: Theme.of(context).colorScheme.error.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.error.withValues(alpha: 0.3),
+                  ),
                 ),
                 child: Text(
                   'Attention : En tant que créateur, la suppression du compte archivera vos émissions et révoquera vos accès studio.',
-                  style: BkoTheme.fontLato(fontSize: 11.5, color: Colors.red, fontWeight: FontWeight.w600),
+                  style: BkoTheme.fontLato(
+                    fontSize: 11.5,
+                    color: Theme.of(context).colorScheme.error,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -251,10 +266,23 @@ class _PrivacyDataScreenState extends ConsumerState<PrivacyDataScreen> {
         if (mounted) setState(() => _isDeleting = false);
       }
     }
+    } finally {
+      passwordCtrl.dispose();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final auth = ref.watch(authProvider);
+    if (!auth.isAuthenticated) {
+      return const SettingsAuthRequiredView(
+        screenTitle: 'Confidentialité & données',
+        actionTitle: 'gérer vos données personnelles',
+        description:
+            'Connectez-vous pour effacer votre historique, exporter vos données ou gérer votre compte.',
+      );
+    }
+
     return Scaffold(
       backgroundColor: BkoTheme.getBgObsidian(context),
       appBar: AppBar(
