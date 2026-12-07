@@ -22,10 +22,10 @@ import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/equalizer_loader.dart';
 import '../../core/widgets/skeleton_loaders.dart';
-import '../discovery/widgets/discovery_promotion_modal.dart';
 import '../notifications/services/notification_destination_handler.dart';
-import '../onboarding/widgets/preferences_catch_up_sheet.dart';
 import 'home_providers.dart';
+import '../../core/local_discovery.dart';
+import 'widgets/interest_prompt.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -45,57 +45,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(homeDataProvider.notifier).fetchInitial();
-      _checkDiscoveryPromotion();
-      _checkPreferencesCatchUp();
       NotificationDestinationHandler.consumePending(context, ref: ref);
     });
-  }
-
-  Future<void> _checkPreferencesCatchUp() async {
-    await Future.delayed(const Duration(milliseconds: 1200));
-    if (!mounted) return;
-    PreferencesCatchUpSheet.checkAndShow(context, ref);
-  }
-
-  Future<void> _checkDiscoveryPromotion() async {
-    await Future.delayed(const Duration(milliseconds: 1500));
-    if (!mounted) return;
-    final homeData = ref.read(homeDataProvider).homeData;
-    final sections = _asList(homeData?['sections']);
-    final promoSec = sections.firstWhere(
-      (s) =>
-          s is Map &&
-          (s['slug'] == 'editorial-selection' ||
-              s['sourceMode'] == 'MANUAL' ||
-              s['slug'] == 'for-you'),
-      orElse: () => null,
-    );
-    if (promoSec is Map) {
-      final secId = promoSec['id']?.toString() ??
-          promoSec['slug']?.toString() ??
-          'editorial';
-      final title = promoSec['title']?.toString() ?? 'Sélection Spéciale';
-      final subtitle = promoSec['subtitle']?.toString() ??
-          'Découvrez les contenus sélectionnés pour vous.';
-      final items = _asList(promoSec['items']);
-      String? cover;
-      if (items.isNotEmpty && items.first is Map) {
-        final firstItem = items.first as Map;
-        cover =
-            firstItem['podcast']?['cover'] ?? firstItem['episode']?['cover'];
-      }
-      DiscoveryPromotionModal.checkAndShow(
-        context: context,
-        ref: ref,
-        campaignId: 'promo_$secId',
-        title: title,
-        description: subtitle,
-        buttonLabel: 'Explorer la sélection',
-        targetUrl:
-            '/discovery/sections/$secId?title=${Uri.encodeComponent(title)}&type=${promoSec['type'] ?? 'EPISODE_ROW'}',
-        coverUrl: cover,
-      );
-    }
   }
 
   @override
@@ -123,6 +74,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _triggerPlayEpisode(Map<String, dynamic> ep,
       {Map<String, dynamic>? attribution, int? resumePositionSeconds}) {
+    ref.read(localDiscoveryProvider).record(ep);
     final title = ep['title'] ?? 'Épisode';
     final podcastName =
         ep['podcast']?['name']?.toString() ?? ep['showName']?.toString() ?? '';
@@ -168,6 +120,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ? Duration(seconds: resumePositionSeconds)
                   : null,
           episodeId: episodeId,
+          podcastId: '${ep['podcastId'] ?? ep['podcast']?['id'] ?? ''}',
           podcastSlug: '${ep['podcast']?['slug'] ?? ''}',
           episodeSlug: '${ep['slug'] ?? ''}',
           batchId: batchId,
@@ -500,6 +453,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
 
+    final local = ref.watch(localDiscoveryProvider);
     final homeState = ref.watch(homeDataProvider);
     final data = homeState.homeData ?? {};
     final categories = homeState.categories;
@@ -630,7 +584,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       final id = _episode(item)['id']?.toString();
       return id == null || resumeIds.add(id);
     }).toList();
-    final matchingHero = heroSlides.where(_matchesEpisode).toList();
+    final candidates = [
+      ...heroSlides,
+      ...episodeSections.expand((section) => _asList(section['items'])),
+      ...serverFeed,
+      ...latestEpisodesRaw,
+    ].where(_matchesEpisode).toList();
+    final personalized = local.rank(candidates).take(6).toList();
+    final seed = local.lastListened ??
+        (resumeItems.isNotEmpty ? _episode(resumeItems.first) : null);
+    final related = seed == null
+        ? <Map<String, dynamic>>[]
+        : local.because(candidates, seed);
+    final seedPodcast = seed?['podcast'];
+    final seedName = seedPodcast is Map ? '${seedPodcast['name'] ?? ''}' : '';
+    final matchingHero = personalized.isNotEmpty
+        ? personalized.map((item) => {'episode': _episode(item)}).toList()
+        : heroSlides.where(_matchesEpisode).toList();
     final filteredHero = matchingHero.isNotEmpty
         ? matchingHero
         : feedEpisodes
@@ -715,6 +685,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const SizedBox(height: 8),
+                      InterestPrompt(categories: categories),
                       if (categories.isNotEmpty) ...[
                         const SizedBox(height: 8),
                         SizedBox(
@@ -757,6 +728,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             onPlay: (ep) => _triggerPlayEpisode(ep)),
                         const SizedBox(height: 20),
                       ],
+                      if (_filterMode != 'SHOWS' &&
+                          related.isNotEmpty &&
+                          seedName.isNotEmpty)
+                        _buildShelf({
+                          'title': 'Parce que tu as écouté $seedName',
+                          'type': 'EPISODE_ROW',
+                          'items': related,
+                        }),
                       if (_filterMode != 'SHOWS') ...[
                         if (latestEpisodes.isNotEmpty &&
                             !episodeSections.any((s) =>
@@ -1050,6 +1029,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _matchesEpisode(dynamic item) {
     final ep = _episode(item);
     if (ep.isEmpty || ep['title'] == null) return false;
+    if (!ref.read(localDiscoveryProvider).allows(ep)) return false;
     if (_filterMode == 'VIDEO') return BkoApi.extractVideoUrl(ep) != null;
     if (_filterMode == 'AUDIO') return BkoApi.extractVideoUrl(ep) == null;
     return true;
@@ -1274,7 +1254,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
     final items = _asList(section['items'])
         .where((i) =>
-            i is Map && (podcastRow ? i['podcast'] is Map : _matchesEpisode(i)))
+            i is Map &&
+            (podcastRow
+                ? i['podcast'] is Map &&
+                    ref.read(localDiscoveryProvider).allows(i)
+                : _matchesEpisode(i)))
         .toList();
     if (items.isEmpty) return const SizedBox.shrink();
     final destination = section['id'] != null || section['slug'] != null
@@ -1309,6 +1293,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       if (!podcastRow) {
                         _triggerPlayEpisode(content, attribution: attribution);
                       } else {
+                        ref.read(localDiscoveryProvider).record({
+                          'podcast': content,
+                          'id': 'podcast:${content['id'] ?? content['slug']}'
+                        });
                         if (attribution != null) {
                           BkoTelemetryService().trackInteraction(
                               batchId: batchId ?? '',

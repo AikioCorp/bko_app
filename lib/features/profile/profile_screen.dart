@@ -807,6 +807,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         hasVideo: videoUrl != null && videoUrl.isNotEmpty,
                         initialPosition: pos > 0 ? Duration(seconds: pos) : null,
                         episodeId: episodeId,
+                        podcastId: '${episode['podcastId'] ?? episode['podcast']?['id'] ?? ''}',
                         podcastSlug: podcastSlug,
                         episodeSlug: episodeSlug,
                       );

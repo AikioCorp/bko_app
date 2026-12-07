@@ -154,6 +154,7 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
           hasVideo: videoUrl != null,
           initialMode: mode,
           episodeId: episodeId,
+          podcastId: '${_podcast?['id'] ?? ''}',
           podcastSlug: '${_podcast?['slug'] ?? widget.podcastSlug}',
           episodeSlug: '${episode['slug'] ?? widget.episodeSlug}',
         );
@@ -660,6 +661,7 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
                       hasAudio: hasAudio,
                       hasVideo: hasVideo,
                       initialMode: 'AUDIO',
+                      podcastId: '${_podcast?['id'] ?? ''}',
                       podcastSlug: _podcast?['slug'] ?? widget.podcastSlug,
                       episodeSlug: _episode?['slug'] ?? widget.episodeSlug,
                     ),

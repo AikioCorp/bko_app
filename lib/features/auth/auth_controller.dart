@@ -1,3 +1,4 @@
+import '../../core/analytics/bko_posthog.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -123,6 +124,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
     // 1. Fermer la session et effacer les tokens persistés
     await TokenStorage.clear();
+    await BkoPosthog.reset();
     await BkoTelemetryService().onUserSwitched(null);
     state = const AuthState();
 
@@ -169,6 +171,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
         refreshToken: saved.refreshToken,
         user: saved.user,
       );
+
+      await BkoPosthog.identify(saved.user?['id']?.toString());
 
       // Contrôle réel de validité et de suspension auprès du serveur
       try {
@@ -238,6 +242,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return (ok: false, error: err, isNotVerified: false, onboardingCompleted: false);
       }
       await TokenStorage.save(token, user, refreshToken: refreshToken);
+      await BkoPosthog.identify(user?['id']?.toString());
       await BkoTelemetryService().onUserSwitched(user?['id']?.toString());
       state = AuthState(
         isAuthenticated: true,
@@ -356,6 +361,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         }
         if (token.isNotEmpty) {
           await TokenStorage.save(token, user, refreshToken: refreshToken);
+          await BkoPosthog.identify(user['id']?.toString());
           await BkoTelemetryService().onUserSwitched(user['id']?.toString());
           state = AuthState(
             isAuthenticated: true,
@@ -440,6 +446,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         }
 
         await TokenStorage.save(token, user, refreshToken: refreshToken);
+        await BkoPosthog.identify(user['id']?.toString());
         state = AuthState(
           isAuthenticated: true,
           token: token,
@@ -523,6 +530,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       }
 
       await TokenStorage.save(token, user, refreshToken: refreshToken);
+      await BkoPosthog.identify(user['id']?.toString());
       await BkoTelemetryService().onUserSwitched(user['id']?.toString());
       state = AuthState(
         isAuthenticated: true,
@@ -699,6 +707,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       await PushNotificationService.instance.unregisterToken(authToken: curToken);
     } catch (_) {}
+    await BkoPosthog.reset();
     await BkoTelemetryService().onUserSwitched(null);
     await TokenStorage.clear();
     state = const AuthState();

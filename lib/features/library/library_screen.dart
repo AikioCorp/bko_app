@@ -163,6 +163,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               ? Duration(seconds: resumePositionSeconds)
               : null,
           episodeId: episodeId,
+          podcastId: '${podcast?['id'] ?? ''}',
           podcastSlug: '${podcast?['slug'] ?? ''}',
           episodeSlug: '${ep['slug'] ?? ''}',
         );

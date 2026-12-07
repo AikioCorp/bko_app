@@ -88,6 +88,7 @@ class _PlaylistDetailsScreenState
           hasAudio: audioUrl != null,
           hasVideo: videoUrl != null,
           episodeId: '${ep['id'] ?? ''}',
+          podcastId: '${podcast?['id'] ?? ''}',
           podcastSlug: '${podcast?['slug'] ?? ''}',
           episodeSlug: '${ep['slug'] ?? ''}',
         );
@@ -125,6 +126,7 @@ class _PlaylistDetailsScreenState
         videoUrl: videoUrl,
         hasAudio: audioUrl != null,
         hasVideo: videoUrl != null,
+        podcastId: '${podcast?['id'] ?? ''}',
         podcastSlug: '${podcast?['slug'] ?? ''}',
         episodeSlug: '${ep['slug'] ?? ''}',
       );
@@ -146,6 +148,7 @@ class _PlaylistDetailsScreenState
           hasAudio: audioUrl != null,
           hasVideo: videoUrl != null,
           episodeId: '${first['id'] ?? ''}',
+          podcastId: '${podcast?['id'] ?? ''}',
           podcastSlug: '${podcast?['slug'] ?? ''}',
           episodeSlug: '${first['slug'] ?? ''}',
           newQueue: queueItems,
@@ -496,6 +499,7 @@ class _PlaylistDetailsScreenState
                       videoUrl: videoUrl,
                       hasAudio: audioUrl != null,
                       hasVideo: videoUrl != null,
+                      podcastId: '${podcast?['id'] ?? ''}',
                       podcastSlug: '${podcast?['slug'] ?? ''}',
                       episodeSlug: '${ep['slug'] ?? ''}',
                       size: 34,

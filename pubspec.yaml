@@ -34,6 +34,7 @@ dependencies:
   firebase_core: ^4.15.0
   firebase_messaging: ^16.7.0
   video_player: ^2.14.1
+  posthog_flutter: 5.0.0
 
 
 dev_dependencies:

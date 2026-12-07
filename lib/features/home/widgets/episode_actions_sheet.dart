@@ -1,3 +1,4 @@
+import '../../../core/local_discovery.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -74,11 +75,13 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
       title: '${ep['title'] ?? 'Épisode'}',
       showName: '${podcast?['name'] ?? ''}',
       duration: durationLabel,
-      coverUrl: BkoApi.extractCoverUrl(ep) ?? '${ep['cover'] ?? podcast?['cover'] ?? ''}',
+      coverUrl: BkoApi.extractCoverUrl(ep) ??
+          '${ep['cover'] ?? podcast?['cover'] ?? ''}',
       audioUrl: audioUrl,
       videoUrl: videoUrl,
       hasAudio: audioUrl != null && audioUrl.isNotEmpty,
       hasVideo: videoUrl != null && videoUrl.isNotEmpty,
+      podcastId: '${podcast?['id'] ?? ''}',
       podcastSlug: '${podcast?['slug'] ?? ''}',
       episodeSlug: '${ep['slug'] ?? ''}',
     );
@@ -187,35 +190,23 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
   Future<void> _handleNotInterested() async {
     final episodeId = '${widget.episode['id'] ?? ''}';
     final auth = ref.read(authProvider);
+    await ref.read(localDiscoveryProvider).lessLike(widget.episode);
+    if (!mounted) return;
     Navigator.pop(context);
-
-    if (!auth.isAuthenticated || auth.token == null) {
-      AuthRequiredModal.show(context, actionTitle: 'personnaliser vos recommandations');
-      return;
+    if (auth.isAuthenticated && auth.token != null) {
+      try {
+        await BkoApi.post(
+            '/recommendations/feedback',
+            {
+              'targetType': 'EPISODE',
+              'targetId': episodeId,
+              'action': 'NOT_INTERESTED',
+            },
+            token: auth.token);
+      } catch (_) {
+        // The local preference remains effective when the network is unavailable.
+      }
     }
-
-    try {
-      await BkoApi.post(
-        '/recommendations/feedback',
-        {'targetType': 'EPISODE', 'targetId': episodeId, 'action': 'NOT_INTERESTED'},
-        token: auth.token,
-      );
-      if (!mounted) return;
-      BkoToast.showInfo(
-        context,
-        title: 'Recommandation masquée',
-        message: 'Nous ajustons vos suggestions.',
-        actionLabel: 'Annuler',
-        onAction: () async {
-          try {
-            await BkoApi.delete(
-              '/recommendations/feedback?targetType=EPISODE&targetId=${Uri.encodeQueryComponent(episodeId)}',
-              token: auth.token,
-            );
-          } catch (_) {}
-        },
-      );
-    } catch (_) {}
   }
 
   Future<void> _handleHidePodcast() async {
@@ -236,7 +227,11 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
     try {
       await BkoApi.post(
         '/recommendations/feedback',
-        {'targetType': 'PODCAST', 'targetId': podcastId, 'action': 'HIDE_PODCAST'},
+        {
+          'targetType': 'PODCAST',
+          'targetId': podcastId,
+          'action': 'HIDE_PODCAST'
+        },
         token: auth.token,
       );
       if (!mounted) return;
@@ -263,22 +258,21 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
     final podcast = ep['podcast'] is Map ? ep['podcast'] as Map : null;
     final title = '${ep['title'] ?? 'Épisode'}';
     final rawPodcastName = '${podcast?['name'] ?? ''}'.trim();
-    final podcastName = (rawPodcastName.isNotEmpty && rawPodcastName.toLowerCase() != 'bamako podcast')
+    final podcastName = (rawPodcastName.isNotEmpty &&
+            rawPodcastName.toLowerCase() != 'bamako podcast')
         ? rawPodcastName
         : '';
-    final coverUrl = BkoApi.extractCoverUrl(ep) ?? '${ep['cover'] ?? podcast?['cover'] ?? ''}';
+    final coverUrl = BkoApi.extractCoverUrl(ep) ??
+        '${ep['cover'] ?? podcast?['cover'] ?? ''}';
     final episodeId = '${ep['id'] ?? ''}';
 
     final downloads = ref.watch(downloadProvider);
-    final downloadTask =
-        downloads.cast<DownloadTask?>().firstWhere(
-              (t) => t?.episodeId == episodeId,
-              orElse: () => null,
-            );
-    final isDownloaded =
-        downloadTask?.status == DownloadStatus.completed;
-    final isDownloading =
-        downloadTask?.status == DownloadStatus.downloading;
+    final downloadTask = downloads.cast<DownloadTask?>().firstWhere(
+          (t) => t?.episodeId == episodeId,
+          orElse: () => null,
+        );
+    final isDownloaded = downloadTask?.status == DownloadStatus.completed;
+    final isDownloading = downloadTask?.status == DownloadStatus.downloading;
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgSurface = BkoTheme.getBgSurface(context);
@@ -286,10 +280,13 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
     final border = BkoTheme.getBorderSubtle(context);
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
-    final handleColor = isDark ? BkoTheme.getBorderStrong(context) : Colors.black12;
+    final handleColor =
+        isDark ? BkoTheme.getBorderStrong(context) : Colors.black12;
     final goldContrast = isDark ? BkoTheme.goldAccent : const Color(0xFFB45309);
 
     return Container(
+      constraints:
+          BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
       decoration: BoxDecoration(
         color: bgSurface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -299,7 +296,8 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
         top: 12,
         bottom: MediaQuery.of(context).padding.bottom + 16,
       ),
-      child: Column(
+      child: SingleChildScrollView(
+          child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           // Drag handle
@@ -328,7 +326,8 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
                           width: 52,
                           height: 52,
                           fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) => _fallbackCover(bgElevated),
+                          errorWidget: (_, __, ___) =>
+                              _fallbackCover(bgElevated),
                         )
                       : _fallbackCover(bgElevated),
                 ),
@@ -401,23 +400,29 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
 
           // Like / Favorite Action
           _buildActionTile(
-            icon: (ref.watch(likedEpisodesProvider).contains(episodeId) || widget.episode['viewer']?['isLiked'] == true)
+            icon: (ref.watch(likedEpisodesProvider).contains(episodeId) ||
+                    widget.episode['viewer']?['isLiked'] == true)
                 ? IconsaxPlusBold.heart
                 : IconsaxPlusLinear.heart,
-            iconColor: (ref.watch(likedEpisodesProvider).contains(episodeId) || widget.episode['viewer']?['isLiked'] == true)
+            iconColor: (ref.watch(likedEpisodesProvider).contains(episodeId) ||
+                    widget.episode['viewer']?['isLiked'] == true)
                 ? Colors.redAccent
                 : textPri,
-            title: (ref.watch(likedEpisodesProvider).contains(episodeId) || widget.episode['viewer']?['isLiked'] == true)
+            title: (ref.watch(likedEpisodesProvider).contains(episodeId) ||
+                    widget.episode['viewer']?['isLiked'] == true)
                 ? 'Ne plus aimer'
                 : 'Aimer cet épisode',
-            subtitle: (ref.watch(likedEpisodesProvider).contains(episodeId) || widget.episode['viewer']?['isLiked'] == true)
+            subtitle: (ref.watch(likedEpisodesProvider).contains(episodeId) ||
+                    widget.episode['viewer']?['isLiked'] == true)
                 ? 'Retirer de vos épisodes aimés'
                 : 'Enrichir vos recommandations personnalisées',
             textPri: textPri,
             textSec: textSec,
             onTap: () async {
               Navigator.pop(context);
-              await ref.read(likedEpisodesProvider.notifier).toggleLike(context, episodeId);
+              await ref
+                  .read(likedEpisodesProvider.notifier)
+                  .toggleLike(context, episodeId);
             },
           ),
 
@@ -432,9 +437,7 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
                 textPri: textPri,
                 textSec: textSec,
                 onTap: () {
-                  ref
-                      .read(downloadProvider.notifier)
-                      .deleteTask(episodeId);
+                  ref.read(downloadProvider.notifier).deleteTask(episodeId);
                   Navigator.pop(context);
                   BkoToast.showInfo(
                     context,
@@ -453,9 +456,7 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
                 textPri: textPri,
                 textSec: textSec,
                 onTap: () {
-                  ref
-                      .read(downloadProvider.notifier)
-                      .cancelDownload(episodeId);
+                  ref.read(downloadProvider.notifier).cancelDownload(episodeId);
                   Navigator.pop(context);
                 },
               )
@@ -526,7 +527,7 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
           _buildActionTile(
             icon: IconsaxPlusLinear.dislike,
             iconColor: textSec,
-            title: 'Pas intéressé',
+            title: 'Moins de ce genre',
             subtitle: 'Moins de recommandations de ce type',
             textPri: textPri,
             textSec: textSec,
@@ -545,7 +546,7 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
 
           const SizedBox(height: 8),
         ],
-      ),
+      )),
     );
   }
 
