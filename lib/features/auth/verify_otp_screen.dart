@@ -13,6 +13,7 @@ import 'auth_controller.dart';
 
 class VerifyOtpScreen extends ConsumerStatefulWidget {
   final String email;
+  final VoidCallback? onAuthenticated;
   final String? redirect;
   final String? initialCode;
 
@@ -20,6 +21,7 @@ class VerifyOtpScreen extends ConsumerStatefulWidget {
     super.key,
     required this.email,
     this.redirect,
+    this.onAuthenticated,
     this.initialCode,
   });
 
@@ -104,6 +106,10 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
 
       Future.delayed(const Duration(milliseconds: 900), () {
         if (!mounted) return;
+        if (widget.onAuthenticated != null) {
+          widget.onAuthenticated!();
+          return;
+        }
         // Si l'utilisateur n'a pas encore complété son onboarding de goûts, on l'y dirige.
         if (!res.onboardingCompleted) {
           final queryRedirect = (widget.redirect != null &&
@@ -167,6 +173,9 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
         leading: AppBackButton(
           color: BkoTheme.getTextSecondary(context),
           fallbackLocation: '/login',
+          onPressed: widget.onAuthenticated != null
+              ? () => Navigator.of(context).pop()
+              : null,
         ),
       ),
       body: SafeArea(

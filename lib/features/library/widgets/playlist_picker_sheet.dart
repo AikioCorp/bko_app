@@ -15,7 +15,13 @@ class PlaylistPickerSheet extends ConsumerStatefulWidget {
     required this.episode,
   });
 
-  static Future<void> show(BuildContext context, Map<String, dynamic> episode) {
+  static Future<void> show(BuildContext context, Map<String, dynamic> episode) async {
+    final auth = ProviderScope.containerOf(context, listen: false).read(authProvider);
+    if (!auth.isAuthenticated || auth.token == null) {
+      final completed = await AuthRequiredModal.show(context, actionTitle: 'gérer vos playlists');
+      if (!completed || !context.mounted) return;
+    }
+    if (!context.mounted) return;
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -38,7 +44,9 @@ class _PlaylistPickerSheetState extends ConsumerState<PlaylistPickerSheet> {
   @override
   void initState() {
     super.initState();
-    _fetchPlaylists();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchPlaylists();
+    });
   }
 
   @override
@@ -51,8 +59,16 @@ class _PlaylistPickerSheetState extends ConsumerState<PlaylistPickerSheet> {
     final auth = ref.read(authProvider);
     if (!auth.isAuthenticated || auth.token == null) {
       if (mounted) {
-        Navigator.pop(context);
-        AuthRequiredModal.show(context, actionTitle: 'gérer vos playlists');
+        final completed = await AuthRequiredModal.show(context, actionTitle: 'gérer vos playlists',
+            onAuthenticated: () async {
+          if (mounted) await _fetchPlaylists();
+        });
+        if (!completed && mounted) {
+          setState(() {
+            _isLoading = false;
+            _errorMessage = 'Connectez-vous pour retrouver vos playlists.';
+          });
+        }
       }
       return;
     }

@@ -652,7 +652,8 @@ final downloadProvider = StateNotifierProvider<DownloadNotifier, List<DownloadTa
 });
 
 class DownloadLimitDialog {
-  static void show(BuildContext context) {
-    DownloadLimitModal.show(context);
+  static void show(BuildContext context,
+      {Future<void> Function()? onAuthenticated}) {
+    DownloadLimitModal.show(context, onAuthenticated: onAuthenticated);
   }
 }

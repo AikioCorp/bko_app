@@ -10,6 +10,7 @@ import 'library_screen.dart';
 class LikedEpisodesNotifier extends StateNotifier<Set<String>> {
   final Ref _ref;
   bool _isLoaded = false;
+  int _fetchGeneration = 0;
 
   LikedEpisodesNotifier(this._ref) : super(const <String>{});
 
@@ -25,7 +26,9 @@ class LikedEpisodesNotifier extends StateNotifier<Set<String>> {
     }
 
     try {
+      final generation = ++_fetchGeneration;
       final res = await BkoApi.get('/me/liked-ids', token: auth.token);
+      if (generation != _fetchGeneration || _ref.read(authProvider).token != auth.token) return;
       if (res is List) {
         state = res.map((id) => id.toString()).toSet();
         _isLoaded = true;
@@ -36,12 +39,18 @@ class LikedEpisodesNotifier extends StateNotifier<Set<String>> {
   }
 
   Future<bool> toggleLike(BuildContext context, String episodeId) async {
-    final auth = _ref.read(authProvider);
+    var auth = _ref.read(authProvider);
     if (!auth.isAuthenticated || auth.token == null) {
-      AuthRequiredModal.show(context, actionTitle: 'aimer cet épisode');
-      return false;
+      final completed = await AuthRequiredModal.show(context, actionTitle: 'aimer cet épisode');
+      if (!completed || !context.mounted) return false;
+      auth = _ref.read(authProvider);
+      await fetchLikedIds(force: true);
+      if (!context.mounted) return false;
+      // Keep an existing account's like intact when resuming a guest's Like.
+      if (state.contains(episodeId)) return true;
     }
 
+    _fetchGeneration++;
     final currentlyLiked = state.contains(episodeId);
     final updated = Set<String>.from(state);
 
@@ -78,6 +87,7 @@ class LikedEpisodesNotifier extends StateNotifier<Set<String>> {
     }
   }
   void clear() {
+    _fetchGeneration++;
     state = const <String>{};
     _isLoaded = false;
   }

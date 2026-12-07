@@ -52,7 +52,7 @@ class LocalDiscovery extends ChangeNotifier {
         final value = source[key];
         for (final entry in value is List ? value : [value]) {
           if (entry is Map) {
-            final nested = entry['category'];
+            final nested = entry['topic'] ?? entry['category'];
             if (nested is Map) {
               result.addAll(['id', 'slug', 'name']
                   .map((key) => normalize(nested[key]))

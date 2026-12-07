@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../../auth/auth_modal.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -10,20 +12,12 @@ import '../../../core/widgets/bko_haptics.dart';
 class DownloadLimitModal extends StatelessWidget {
   const DownloadLimitModal({super.key});
 
-  static void show(BuildContext context) {
-    BkoHaptics.warning();
-
-    showModalBottomSheet(
-      context: context,
-      useRootNavigator: true,
-      useSafeArea: true,
-      isScrollControlled: true,
-      elevation: 0,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => const DownloadLimitModal(),
+  static Future<bool> show(BuildContext context, {
+    FutureOr<void> Function()? onAuthenticated,
+      }) => AuthRequiredModal.show(context,
+    actionTitle: 'télécharger cet épisode et écouter sans connexion',
+    onAuthenticated: onAuthenticated,
     );
-  }
-
   @override
   Widget build(BuildContext context) {
     final textPri = BkoTheme.getTextPrimary(context);

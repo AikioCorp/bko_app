@@ -13,12 +13,14 @@ import '../auth/auth_controller.dart';
 
 class UserTasteOnboardingScreen extends ConsumerStatefulWidget {
   final bool isEditing;
+  final VoidCallback? onCompleted;
   final String? redirect;
 
   const UserTasteOnboardingScreen({
     super.key,
     this.isEditing = false,
     this.redirect,
+    this.onCompleted,
   });
 
   @override
@@ -209,6 +211,10 @@ class _UserTasteOnboardingScreenState
       } else {
         await NotificationPermissionPrimer.show(context);
         if (!mounted) return;
+        if (widget.onCompleted != null) {
+          widget.onCompleted!();
+          return;
+        }
         final target = (widget.redirect != null &&
                 widget.redirect!.isNotEmpty &&
                 widget.redirect != '/login' &&
@@ -252,6 +258,10 @@ class _UserTasteOnboardingScreenState
       if (widget.isEditing) {
         context.pop();
       } else {
+        if (widget.onCompleted != null) {
+          widget.onCompleted!();
+          return;
+        }
         final target = (widget.redirect != null &&
                 widget.redirect!.isNotEmpty &&
                 widget.redirect != '/login' &&

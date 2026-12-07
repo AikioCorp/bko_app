@@ -536,7 +536,7 @@ class DownloadsScreen extends ConsumerWidget {
                   await notifier.retryDownload(task.episodeId);
                 } on DownloadLimitException {
                   if (context.mounted) {
-                    DownloadLimitModal.show(context);
+                    DownloadLimitModal.show(context, onAuthenticated: () => notifier.retryDownload(task.episodeId));
                   }
                 }
               },

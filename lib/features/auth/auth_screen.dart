@@ -11,6 +11,9 @@ import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/capitalize_words_input_formatter.dart';
 import 'auth_controller.dart';
+import 'verify_otp_screen.dart';
+import 'forgot_password_screen.dart';
+import '../onboarding/user_taste_onboarding_screen.dart';
 import '../../core/routing/auth_navigation.dart';
 import 'widgets/auth_legal_sheets.dart';
 
@@ -110,10 +113,15 @@ class AuthScreen extends ConsumerStatefulWidget {
   final AuthTab initialTab;
   final String? redirect;
 
+  final VoidCallback? onAuthenticated;
+  final VoidCallback? onCancelled;
+
   const AuthScreen({
     super.key,
     this.initialTab = AuthTab.login,
     this.redirect,
+    this.onAuthenticated,
+    this.onCancelled,
   });
 
   @override
@@ -382,7 +390,31 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       explicitTarget: widget.redirect,
       isNewUser: isNewUser,
     );
+    if (widget.onAuthenticated != null && !decision.isSuspended) {
+      if (!ref.read(authProvider).isAuthenticated) return;
+      if (decision.needsOnboarding) {
+        Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) =>
+              UserTasteOnboardingScreen(onCompleted: widget.onAuthenticated),
+        ));
+      } else {
+        widget.onAuthenticated!();
+      }
+      return;
+    }
     context.go(decision.path);
+  }
+
+  void _openForgotPassword() {
+    if (widget.onAuthenticated == null) {
+      context.push('/forgot-password');
+      return;
+    }
+    final navigator = Navigator.of(context);
+    navigator.push(MaterialPageRoute(builder: (_) => ForgotPasswordScreen(
+      initialEmail: _loginIdentifier.text.trim(),
+      onReturnToLogin: () => navigator.pop(),
+    )));
   }
 
   void _switchTab(AuthTab tab) {
@@ -618,6 +650,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       final codeParam = (res.otpCode != null && res.otpCode!.isNotEmpty)
           ? '&code=${Uri.encodeQueryComponent(res.otpCode!)}'
           : '';
+      if (widget.onAuthenticated != null) {
+        Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => VerifyOtpScreen(
+                  email: email,
+                  initialCode: res.otpCode,
+                  onAuthenticated: () => _navigatePostLogin(),
+                )));
+        return;
+      }
       context.go('/verify-otp?email=${Uri.encodeQueryComponent(email)}$queryRedirect$codeParam');
     } else {
       setState(() {
@@ -729,7 +770,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
               height: 48,
               child: IconButton(
                 onPressed: () {
-                  if (Navigator.of(context).canPop()) {
+                  if (widget.onCancelled != null) {
+                    widget.onCancelled!();
+                  } else if (Navigator.of(context).canPop()) {
                     Navigator.of(context).pop();
                   } else {
                     context.go('/');
@@ -905,7 +948,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
               child: TextButton(
                 onPressed: () {
                   final email = _loginIdentifier.text.trim();
-                  context.push('/verify-otp?email=${Uri.encodeQueryComponent(email)}');
+                  if (widget.onAuthenticated != null) {
+                    Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => VerifyOtpScreen(
+                              email: email,
+                              onAuthenticated: () => _navigatePostLogin(),
+                            )));
+                  } else {
+                    context.push('/verify-otp?email=${Uri.encodeQueryComponent(email)}');
+                  }
                 },
                 style: TextButton.styleFrom(
                   foregroundColor: BkoTheme.goldAccent,
@@ -1049,7 +1100,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 Semantics(
                   button: true,
                   child: InkWell(
-                    onTap: () => context.push('/forgot-password'),
+                    onTap: _openForgotPassword,
                     child: Text(
                       'Mot de passe oublié ?',
                       style: BkoTheme.fontPoppins(
@@ -1090,7 +1141,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
               alignment: Alignment.centerRight,
               child: InkWell(
                 borderRadius: BorderRadius.circular(8),
-                onTap: () => context.push('/forgot-password'),
+                onTap: _openForgotPassword,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                   child: Row(

@@ -24,6 +24,7 @@ import '../../core/widgets/equalizer_loader.dart';
 import '../../core/widgets/skeleton_loaders.dart';
 import '../notifications/services/notification_destination_handler.dart';
 import 'home_providers.dart';
+import 'recommendation_providers.dart';
 import '../../core/local_discovery.dart';
 import 'widgets/interest_prompt.dart';
 
@@ -72,8 +73,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return [];
   }
 
-  void _triggerPlayEpisode(Map<String, dynamic> ep,
-      {Map<String, dynamic>? attribution, int? resumePositionSeconds}) {
+  Future<void> _triggerPlayEpisode(Map<String, dynamic> ep,
+      {Map<String, dynamic>? attribution, int? resumePositionSeconds}) async {
+    if (ep['_recommendationCard'] == true) {
+      final podcastSlug = '${ep['podcast']?['slug'] ?? ''}';
+      final episodeSlug = '${ep['slug'] ?? ''}';
+      final destination =
+          '/podcasts/${Uri.encodeComponent(podcastSlug)}/episodes/${Uri.encodeComponent(episodeSlug)}';
+      final token = ref.read(authProvider).token;
+      try {
+        final details = await BkoApi.get(destination, token: token);
+        if (!mounted || ref.read(authProvider).token != token) return;
+        if (details is! Map) throw const ApiException('Épisode indisponible.');
+        ep = {...ep, ...Map<String, dynamic>.from(details)};
+        if (BkoApi.extractAudioUrl(ep) == null &&
+            BkoApi.extractVideoUrl(ep) == null) {
+          context.push(destination);
+          return;
+        }
+      } catch (_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Lecture indisponible. Réessayez dans un instant.')));
+        return;
+      }
+    }
     ref.read(localDiscoveryProvider).record(ep);
     final title = ep['title'] ?? 'Épisode';
     final podcastName =
@@ -455,6 +479,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     final local = ref.watch(localDiscoveryProvider);
     final homeState = ref.watch(homeDataProvider);
+    final remoteTrending =
+        ref.watch(trendingRecommendationsProvider).asData?.value ?? [];
+    final remoteForYou =
+        ref.watch(forYouRecommendationsProvider).asData?.value ?? [];
     final data = homeState.homeData ?? {};
     final categories = homeState.categories;
     final historyData = homeState.historyData;
@@ -560,6 +588,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         .where((s) => _asList(s['items']).any(_matchesEpisode))
         .toList();
     final showSections = contentSections.where(_isPodcastSection).toList();
+    final trending = remoteTrending.where(_matchesEpisode).toList();
+    bool isTrending(Map section) =>
+        section['slug'] == 'trending' ||
+        section['id'] == 'trending' ||
+        section['title'] == 'Tendances';
+    if (trending.isNotEmpty) {
+      final index = episodeSections.indexWhere(isTrending);
+      final section = <String, dynamic>{
+        'title': 'Tendances',
+        'type': 'EPISODE_ROW',
+        'items': trending,
+      };
+      if (index >= 0) {
+        episodeSections[index] = section;
+      } else {
+        episodeSections.add(section);
+      }
+    }
     final latestEpisodes = latestEpisodesRaw.where(_matchesEpisode).toList();
     final serverFeed = homeState.feedItems.isNotEmpty
         ? homeState.feedItems
@@ -590,7 +636,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ...serverFeed,
       ...latestEpisodesRaw,
     ].where(_matchesEpisode).toList();
-    final personalized = local.rank(candidates).take(6).toList();
+    final recentIds = local.recent.map((ep) => ep['id']).toSet();
+    final remotePersonalized = remoteForYou
+        .where(_matchesEpisode)
+        .where((ep) => !recentIds.contains(ep['id']))
+        .toList();
+    final personalized = remotePersonalized.isNotEmpty
+        ? remotePersonalized
+        : local.rank(candidates).take(6).toList();
     final seed = local.lastListened ??
         (resumeItems.isNotEmpty ? _episode(resumeItems.first) : null);
     final related = seed == null
@@ -676,6 +729,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 onRefresh: () async {
                   BkoHaptics.light();
                   await ref.read(homeDataProvider.notifier).refresh();
+                  ref.invalidate(trendingRecommendationsProvider);
+                  ref.invalidate(forYouRecommendationsProvider);
                   BkoHaptics.select();
                 },
                 child: SingleChildScrollView(
