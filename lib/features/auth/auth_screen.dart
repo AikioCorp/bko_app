@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:country_picker/country_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -1630,25 +1632,24 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   Widget _buildSocialAuthButtons() {
     final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     if (!isIos) {
-      return _buildGoogleButton();
+      return _buildGoogleButton(compact: false);
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Row(
       children: [
-        _buildAppleButton(),
-        const SizedBox(height: 12),
-        _buildGoogleButton(),
+        Expanded(child: _buildAppleButton(compact: true)),
+        const SizedBox(width: 12),
+        Expanded(child: _buildGoogleButton(compact: true)),
       ],
     );
   }
 
-  Widget _buildAppleButton() {
+  Widget _buildAppleButton({bool compact = false}) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = isDark ? Colors.white : const Color(0xFF0B0B0B);
     final fgColor = isDark ? const Color(0xFF0B0B0B) : Colors.white;
 
     return SizedBox(
-      height: 52,
+      height: 50,
       child: ElevatedButton(
         onPressed: _isSubmitting ? null : _handleAppleLogin,
         style: ElevatedButton.styleFrom(
@@ -1656,19 +1657,24 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           foregroundColor: fgColor,
           disabledBackgroundColor: bgColor.withValues(alpha: 0.55),
           elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.apple_rounded, size: 24, color: fgColor),
-            const SizedBox(width: 10),
-            Text(
-              'Continuer avec Apple',
-              style: BkoTheme.fontPoppins(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-                color: fgColor,
+            Icon(Icons.apple_rounded, size: 22, color: fgColor),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                compact ? 'Apple' : 'Continuer avec Apple',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: BkoTheme.fontPoppins(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: fgColor,
+                ),
               ),
             ),
           ],
@@ -1677,9 +1683,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     );
   }
 
-  Widget _buildGoogleButton() {
+  Widget _buildGoogleButton({bool compact = false}) {
     return SizedBox(
-      height: 52,
+      height: 50,
       child: OutlinedButton(
         onPressed: _isSubmitting ? null : _handleGoogleLogin,
         style: OutlinedButton.styleFrom(
@@ -1687,38 +1693,28 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           foregroundColor: BkoTheme.getTextPrimary(context),
           side: BorderSide(color: BkoTheme.getBorderSubtle(context), width: 1.2),
           elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            // G Google Icon
-            Container(
-              width: 24,
-              height: 24,
-              decoration: BoxDecoration(
-                color: BkoTheme.getTextPrimary(context),
-                shape: BoxShape.circle,
-              ),
-              child: const Center(
-                child: Text(
-                  'G',
-                  style: TextStyle(
-                    color: Color(0xFF4285F4),
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                    fontFamily: 'Roboto',
-                  ),
-                ),
-              ),
+            const SizedBox(
+              width: 20,
+              height: 20,
+              child: CustomPaint(painter: _GoogleLogoPainter()),
             ),
-            const SizedBox(width: 12),
-            Text(
-              'Continuer avec Google',
-              style: BkoTheme.fontPoppins(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-                color: BkoTheme.getTextPrimary(context),
+            const SizedBox(width: 9),
+            Flexible(
+              child: Text(
+                compact ? 'Google' : 'Continuer avec Google',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: BkoTheme.fontPoppins(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: BkoTheme.getTextPrimary(context),
+                ),
               ),
             ),
           ],
@@ -2098,4 +2094,46 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       ),
     );
   }
+}
+
+class _GoogleLogoPainter extends CustomPainter {
+  const _GoogleLogoPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = size.width * 0.19;
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (size.width - stroke) / 2;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    Paint arcPaint(Color color) => Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.butt;
+
+    // Blue right-bottom arc + horizontal bar
+    canvas.drawArc(rect, -0.04 * math.pi, 0.28 * math.pi, false, arcPaint(const Color(0xFF4285F4)));
+    canvas.drawRect(
+      Rect.fromLTWH(
+        center.dx,
+        center.dy - stroke / 2,
+        radius + stroke / 2,
+        stroke,
+      ),
+      Paint()..color = const Color(0xFF4285F4),
+    );
+
+    // Green bottom arc
+    canvas.drawArc(rect, 0.22 * math.pi, 0.56 * math.pi, false, arcPaint(const Color(0xFF34A853)));
+
+    // Yellow left arc
+    canvas.drawArc(rect, 0.76 * math.pi, 0.48 * math.pi, false, arcPaint(const Color(0xFFFBBC05)));
+
+    // Red top arc
+    canvas.drawArc(rect, 1.22 * math.pi, 0.56 * math.pi, false, arcPaint(const Color(0xFFEA4335)));
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

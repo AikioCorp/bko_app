@@ -1212,6 +1212,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             icon: IconsaxPlusLinear.setting_2,
             onTap: () => context.push('/settings/playback'),
           ),
+          const SizedBox(height: 12),
+          _buildFooterButton(
+            context,
+            title: 'Confidentialité & Suppression du compte',
+            icon: IconsaxPlusLinear.lock,
+            onTap: () => context.push('/settings/privacy'),
+          ),
           Builder(
             builder: (context) {
               final access = ref.watch(adminAccessProvider).value;
