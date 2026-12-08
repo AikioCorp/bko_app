@@ -29,7 +29,9 @@ class BkoMiniPlayer extends ConsumerWidget {
     if (isFullPlayerOpen) return const SizedBox.shrink();
 
     final active = ref.watch(activeEpisodeProvider);
-    if (!active.hasActiveEpisode) return const SizedBox.shrink();
+    if (!active.hasActiveEpisode || active.mode == 'VIDEO') {
+      return const SizedBox.shrink();
+    }
 
     final glassBg = BkoTheme.getLiquidGlassBg(context).withValues(alpha: 0.94);
     final glassBorder = BkoTheme.getLiquidGlassBorder(context);

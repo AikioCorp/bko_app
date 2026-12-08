@@ -581,15 +581,24 @@ class AuthNotifier extends StateNotifier<AuthState> {
         data,
         fallbackError: 'Échec de connexion Google',
       );
+    } on GoogleSignInException catch (error) {
+      final isCanceled = error.code == GoogleSignInExceptionCode.canceled ||
+          error.code == GoogleSignInExceptionCode.interrupted;
+      final message = isCanceled
+          ? 'Connexion Google annulée.'
+          : 'La connexion avec Google a échoué. Veuillez réessayer.';
+      state = AuthState(isAuthenticated: false, error: message);
+      return (ok: false, error: message, onboardingCompleted: false);
     } on AccountSuspendedException catch (error) {
       await handleAccountSuspended(error);
       return (ok: false, error: error.message, onboardingCompleted: false);
     } on ApiException catch (error) {
       state = AuthState(isAuthenticated: false, error: error.message);
       return (ok: false, error: error.message, onboardingCompleted: false);
-    } catch (e) {
-      state = const AuthState(isAuthenticated: false, error: 'Erreur lors de la connexion Google');
-      return (ok: false, error: 'Erreur lors de la connexion Google : $e', onboardingCompleted: false);
+    } catch (_) {
+      const message = 'Erreur lors de la connexion Google. Veuillez réessayer.';
+      state = const AuthState(isAuthenticated: false, error: message);
+      return (ok: false, error: message, onboardingCompleted: false);
     }
   }
 
@@ -641,21 +650,22 @@ class AuthNotifier extends StateNotifier<AuthState> {
         fallbackError: 'Échec de connexion Apple',
       );
     } on SignInWithAppleAuthorizationException catch (error) {
-      if (error.code == AuthorizationErrorCode.canceled) {
-        _restoreIdleState();
-        return (ok: false, error: null, onboardingCompleted: false);
-      }
-      state = AuthState(isAuthenticated: false, error: error.message);
-      return (ok: false, error: error.message, onboardingCompleted: false);
+      final isCanceled = error.code == AuthorizationErrorCode.canceled;
+      final message = isCanceled
+          ? 'Connexion Apple annulée.'
+          : 'La connexion avec Apple a échoué. Veuillez réessayer.';
+      state = AuthState(isAuthenticated: false, error: message);
+      return (ok: false, error: message, onboardingCompleted: false);
     } on AccountSuspendedException catch (error) {
       await handleAccountSuspended(error);
       return (ok: false, error: error.message, onboardingCompleted: false);
     } on ApiException catch (error) {
       state = AuthState(isAuthenticated: false, error: error.message);
       return (ok: false, error: error.message, onboardingCompleted: false);
-    } catch (e) {
-      state = const AuthState(isAuthenticated: false, error: 'Erreur lors de la connexion Apple');
-      return (ok: false, error: 'Erreur lors de la connexion Apple : $e', onboardingCompleted: false);
+    } catch (_) {
+      const message = 'Erreur lors de la connexion Apple. Veuillez réessayer.';
+      state = const AuthState(isAuthenticated: false, error: message);
+      return (ok: false, error: message, onboardingCompleted: false);
     }
   }
 
