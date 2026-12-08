@@ -716,11 +716,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             .map((item) => {'episode': _episode(item)})
             .toList();
     final heroTitle = isPersonalizedMode ? 'Pour toi' : 'À la une';
+    final showResumeSection =
+        isAuthenticated && resumeItems.isNotEmpty && _filterMode != 'SHOWS';
+    final sessionSeed = ref.watch(recommendationSessionSeedProvider);
     final quickShows = _collectQuickShows(
-      resumeItems: resumeItems,
+      excludedResumeItems: showResumeSection ? resumeItems : const [],
       local: local,
       showSections: showSections,
+      dynamicShelves: dynamicRecommendationShelves,
+      personalizedEpisodes: personalized,
       episodeCandidates: candidates,
+      sessionSeed: sessionSeed,
     );
 
     return Scaffold(
@@ -807,30 +813,37 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         InterestPrompt(categories: categories),
                       if (categories.isNotEmpty) ...[
                         const SizedBox(height: 8),
-                        SizedBox(
-                          height: 48,
-                          child: ListView(
+                        MediaQuery.removePadding(
+                          context: context,
+                          removeTop: true,
+                          removeBottom: true,
+                          child: SingleChildScrollView(
+                            key: const Key('home_categories_bar'),
                             scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            children: [
-                              _categoryChip('Tous les thèmes', 'all',
-                                  homeState.selectedCategory == 'all'),
-                              ...categories.map((cat) {
-                                final slug =
-                                    (cat['slug'] ?? cat['id'] ?? cat['name'])
-                                        .toString();
-                                return _categoryChip(
-                                    '${cat['name']}',
-                                    slug,
-                                    homeState.selectedCategory == slug ||
-                                        homeState.selectedCategory ==
-                                            cat['id']?.toString());
-                              }),
-                            ],
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 20, vertical: 6),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                _categoryChip('Tous les thèmes', 'all',
+                                    homeState.selectedCategory == 'all'),
+                                ...categories.map((cat) {
+                                  final slug =
+                                      (cat['slug'] ?? cat['id'] ?? cat['name'])
+                                          .toString();
+                                  return _categoryChip(
+                                      '${cat['name']}',
+                                      slug,
+                                      homeState.selectedCategory == slug ||
+                                          homeState.selectedCategory ==
+                                              cat['id']?.toString());
+                                }),
+                              ],
+                            ),
                           ),
                         ),
                       ],
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
                       if (quickShows.length >= 2 &&
                           (_filterMode == 'ALL' || _filterMode == 'SHOWS'))
                         QuickShowsGrid(
@@ -1191,21 +1204,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _categoryChip(String label, String slug, bool selected) => Padding(
         padding: const EdgeInsets.only(right: 16),
         child: Semantics(
-            selected: selected,
-            button: true,
-            child: BkoBounceable(
-              onTap: () =>
-                  ref.read(homeDataProvider.notifier).selectCategory(slug),
-              child: Center(
-                  child: Text(label,
-                      style: BkoTheme.fontLato(
-                          fontSize: 12,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w400,
-                          color: selected
-                              ? BkoTheme.getAccent(context)
-                              : BkoTheme.getTextSecondary(context)))),
-            )),
+          selected: selected,
+          button: true,
+          child: BkoBounceable(
+            onTap: () =>
+                ref.read(homeDataProvider.notifier).selectCategory(slug),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Center(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    textHeightBehavior: const TextHeightBehavior(
+                      applyHeightToFirstAscent: true,
+                      applyHeightToLastDescent: true,
+                    ),
+                    style: BkoTheme.fontLato(
+                      fontSize: 12.5,
+                      height: 1.35,
+                      fontWeight:
+                          selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected
+                          ? BkoTheme.getAccent(context)
+                          : BkoTheme.getTextSecondary(context),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       );
 
   Widget _sectionHeading(String title, String? destination,
@@ -1407,35 +1438,55 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   List<Map<String, dynamic>> _collectQuickShows({
-    required List<dynamic> resumeItems,
+    required List<dynamic> excludedResumeItems,
     required LocalDiscovery local,
     required List<Map<String, dynamic>> showSections,
+    required List<Map<String, dynamic>> dynamicShelves,
+    required List<Map<String, dynamic>> personalizedEpisodes,
     required List<dynamic> episodeCandidates,
+    required int sessionSeed,
   }) {
-    final result = <Map<String, dynamic>>[];
+    final excludedKeys = <String>{};
+    void excludeValue(dynamic raw) {
+      final value = '${raw ?? ''}'.trim().toLowerCase();
+      if (value.isNotEmpty) excludedKeys.add(value);
+    }
+
+    for (final item in excludedResumeItems) {
+      final ep = _episode(item);
+      final pod = ep['podcast'] is Map ? ep['podcast'] as Map : null;
+      excludeValue(pod?['slug']);
+      excludeValue(pod?['id']);
+      excludeValue(decodeHtmlEntities(pod?['name']));
+      excludeValue(ep['podcastSlug']);
+      excludeValue(ep['podcastId']);
+      excludeValue(decodeHtmlEntities(ep['showName']));
+    }
+
+    final pool = <Map<String, dynamic>>[];
     final seen = <String>{};
 
     void addShow(dynamic raw) {
-      if (result.length >= 6 || raw is! Map) return;
+      if (raw is! Map) return;
       final pod = Map<String, dynamic>.from(raw);
       final name = decodeHtmlEntities(pod['name']).trim();
       final slug = '${pod['slug'] ?? ''}'.trim();
-      final key = (slug.isNotEmpty ? slug : '${pod['id'] ?? name}')
-          .trim()
-          .toLowerCase();
-      if (name.isEmpty || slug.isEmpty || key.isEmpty) return;
+      final id = '${pod['id'] ?? ''}'.trim();
+      if (name.isEmpty || slug.isEmpty) return;
+      final slugKey = slug.toLowerCase();
+      final idKey = id.toLowerCase();
+      final nameKey = name.toLowerCase();
+      if (excludedKeys.contains(slugKey) ||
+          (idKey.isNotEmpty && excludedKeys.contains(idKey)) ||
+          excludedKeys.contains(nameKey)) {
+        return;
+      }
       if (!local.allows({'podcast': pod})) return;
-      if (seen.add(key)) {
-        result.add(pod);
+      if (seen.add(slugKey)) {
+        pool.add(pod);
       }
     }
 
-    for (final item in resumeItems) {
-      addShow(_episode(item)['podcast']);
-    }
-    for (final entry in local.recent) {
-      addShow(entry['podcast']);
-    }
     for (final section in showSections) {
       for (final item in _asList(section['items'])) {
         if (item is Map) {
@@ -1443,10 +1494,37 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         }
       }
     }
+    for (final shelf in dynamicShelves) {
+      for (final item in _asList(shelf['items'])) {
+        if (item is Map) {
+          addShow(item['podcast'] ?? _episode(item)['podcast']);
+        }
+      }
+    }
+    for (final ep in personalizedEpisodes) {
+      addShow(_episode(ep)['podcast']);
+    }
+    for (final entry in local.recent) {
+      addShow(entry['podcast']);
+    }
     for (final item in episodeCandidates) {
       addShow(_episode(item)['podcast']);
     }
-    return result;
+
+    if (pool.length <= 2) {
+      return pool;
+    }
+
+    int gcd(int a, int b) => b == 0 ? a : gcd(b, a % b);
+    int step = pool.length > 6 ? 3 : 1;
+    while (step > 1 && gcd(step, pool.length) != 1) {
+      step--;
+    }
+    final offset = (sessionSeed.abs() * step) % pool.length;
+    final rotated = offset == 0
+        ? pool
+        : [...pool.sublist(offset), ...pool.sublist(0, offset)];
+    return rotated.take(6).toList();
   }
 
   bool _isStackedEpisodeSection(Map<String, dynamic> section) {

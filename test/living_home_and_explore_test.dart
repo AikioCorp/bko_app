@@ -6,6 +6,7 @@ import 'package:bko_app/features/explore/explore_screen.dart';
 import 'package:bko_app/features/home/home_providers.dart';
 import 'package:bko_app/features/home/home_screen.dart';
 import 'package:bko_app/features/home/recommendation_providers.dart';
+import 'package:bko_app/features/home/widgets/hero_banner_slider.dart';
 import 'package:bko_app/features/home/widgets/quick_shows_grid.dart';
 import 'package:bko_app/features/home/widgets/stacked_episodes_carousel.dart';
 import 'package:bko_app/features/shell/shell_providers.dart';
@@ -82,11 +83,20 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
 
     // 1. Grille rapide présente tout en haut (au-dessus de Reprendre et Pour toi)
+    //    et exclut l'émission déjà affichée dans Reprendre (« Les conversations »).
     final quickGridFinder = find.byType(QuickShowsGrid);
     expect(quickGridFinder, findsOneWidget);
     final quickGridTop = tester.getTopLeft(quickGridFinder).dy;
     final resumeTop = tester.getTopLeft(find.text('Reprendre')).dy;
     expect(quickGridTop, lessThan(resumeTop));
+    expect(
+      find.descendant(
+        of: quickGridFinder,
+        matching: find.text('Les conversations'),
+      ),
+      findsNothing,
+      reason: 'Une émission déjà dans Reprendre ne doit pas être dupliquée en haut',
+    );
 
     // 2. Section Tendances utilise le carrousel empilé de 3 épisodes par colonne
     final stackedFinder = find.byType(StackedEpisodesCarousel);
@@ -96,13 +106,195 @@ void main() {
     expect(find.text('Tendance populaire 3'), findsOneWidget);
     expect(find.byTooltip('Plus d\'options'), findsWidgets);
 
-    // 3. Tap sur une carte rapide ouvre l'émission en 1 tap
+    // 3. Tap sur une carte rapide (hors Reprendre) ouvre l'émission en 1 tap
+    final firstQuickShowText = tester
+        .widgetList<Text>(
+          find.descendant(of: quickGridFinder, matching: find.byType(Text)),
+        )
+        .first
+        .data!;
+    final expectedSlug = 'show-${firstQuickShowText.split(' ').last}';
     await tester.tap(find.descendant(
       of: quickGridFinder,
-      matching: find.text('Les conversations'),
+      matching: find.text(firstQuickShowText),
     ));
     await tester.pumpAndSettle();
-    expect(pushedRoute, '/podcasts/conversations');
+    expect(pushedRoute, '/podcasts/$expectedSlug');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets(
+      'QuickShowsGrid tourne selon la graine de visite et la barre des thèmes respire sans couper le texte',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final audio = FakeBkoAudioHandler();
+    addTearDown(audio.dispose);
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, state) => const HomeScreen()),
+    ]);
+    addTearDown(router.dispose);
+
+    final container = ProviderContainer(overrides: [
+      audioHandlerProvider.overrideWithValue(audio),
+      authProvider.overrideWith((ref) => AuthNotifier.withInitialState(
+          const AuthState(
+              isAuthenticated: true,
+              token: 'jwt-token',
+              user: {'id': 'u1'}))),
+      recommendationSessionSeedProvider.overrideWith((ref) => 0),
+      homeDataProvider.overrideWith((ref) {
+        final home = FixtureHome(ref);
+        home.state = home.state.copyWith(
+          categories: const [
+            {'id': 'c1', 'slug': 'actualite-medias', 'name': 'Actualité & Médias'},
+            {'id': 'c2', 'slug': 'diaspora-immersion', 'name': 'Diaspora & Immersion'},
+          ],
+        );
+        return home;
+      }),
+      forYouRecommendationsProvider.overrideWith((ref) async => [
+            {
+              ...episode(90),
+              'title': 'Épisode recommandé à la une',
+              'category': {'name': 'Actualité & Médias'},
+            },
+            {
+              ...episode(91),
+              'title': 'Deuxième suggestion du carrousel',
+              'category': {'name': 'Diaspora & Immersion'},
+            },
+          ]),
+      trendingRecommendationsProvider.overrideWith((ref) async => const []),
+      recommendationShelvesProvider.overrideWith((ref) async => const []),
+    ]);
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(
+        theme: BkoTheme.darkTheme,
+        routerConfig: router,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.6)),
+          child: child!,
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+
+    // Barre des thèmes : hauteur généreuse et texte entièrement à l'intérieur du conteneur
+    final barFinder = find.byKey(const Key('home_categories_bar'));
+    expect(barFinder, findsOneWidget);
+    final barRect = tester.getRect(barFinder);
+    final allThemesRect = tester.getRect(find.text('Tous les thèmes'));
+    expect(allThemesRect.top, greaterThanOrEqualTo(barRect.top + 8));
+    expect(allThemesRect.bottom, lessThanOrEqualTo(barRect.bottom - 8));
+    expect(
+      find.descendant(
+        of: barFinder,
+        matching: find.text('Actualité & Médias'),
+      ),
+      findsOneWidget,
+    );
+
+    // Rotation par visite sur QuickShowsGrid (graine 0 -> 1) sans jamais afficher Les conversations
+    final gridFinder = find.byType(QuickShowsGrid);
+    List<String> gridTitles() => tester
+        .widgetList<Text>(
+            find.descendant(of: gridFinder, matching: find.byType(Text)))
+        .map((t) => t.data ?? '')
+        .toList();
+
+    final firstVisitTitles = gridTitles();
+    expect(firstVisitTitles, isNot(contains('Les conversations')));
+    expect(firstVisitTitles.length, 2);
+
+    container.read(recommendationSessionSeedProvider.notifier).state = 1;
+    await tester.pump();
+    final secondVisitTitles = gridTitles();
+    expect(secondVisitTitles, isNot(contains('Les conversations')));
+    expect(secondVisitTitles, isNot(equals(firstVisitTitles)));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets(
+      'slider Pour toi affiche badge catégorie, titre, émission + durée, bouton pilule Écouter et carte suivante visible à droite',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final audio = FakeBkoAudioHandler();
+    addTearDown(audio.dispose);
+    Map<String, dynamic>? played;
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [audioHandlerProvider.overrideWithValue(audio)],
+      child: MaterialApp(
+        theme: BkoTheme.darkTheme,
+        home: Scaffold(
+          body: HeroBannerSlider(
+            slides: [
+              {
+                'episode': {
+                  ...episode(10),
+                  'title': 'Comprendre l\'économie numérique au quotidien',
+                  'category': const {'name': 'Business'},
+                },
+              },
+              {
+                'episode': {
+                  ...episode(11),
+                  'title': 'Les nouvelles voix de la scène culturelle',
+                  'category': const {'name': 'Culture'},
+                },
+              },
+            ],
+            onPlay: (ep) => played = ep,
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+
+    expect(find.text('Business'), findsOneWidget);
+    expect(find.text('Les conversations · 30 min'), findsWidgets);
+    expect(find.text('Écouter'), findsWidgets);
+
+    // Vérifie le viewportFraction (~0.87) : la carte suivante dépasse à droite
+    final pageView = tester
+        .widget<PageView>(find.byKey(const Key('hero_banner_page_view')));
+    expect(pageView.controller?.viewportFraction, closeTo(0.87, 0.02));
+    final firstCardRect =
+        tester.getRect(find.byKey(const Key('hero_slide_card_0')));
+    final secondCardRect =
+        tester.getRect(find.byKey(const Key('hero_slide_card_1')));
+    expect(secondCardRect.left, lessThan(390));
+    expect(firstCardRect.right, lessThan(secondCardRect.left));
+
+    // Vérifie zéro ombre portée et présence du dégradé sur la carte
+    final firstCardContainer =
+        tester.widget<Container>(find.byKey(const Key('hero_slide_card_0')));
+    final decoration = firstCardContainer.decoration as BoxDecoration;
+    expect(decoration.gradient, isA<LinearGradient>());
+    expect(decoration.boxShadow, isNull);
+
+    // Tap sur le bouton pilule Écouter démarre la lecture
+    await tester.tap(find.byKey(const Key('hero_listen_pill_0')));
+    await tester.pump();
+    expect(played?['id'], 'episode-10');
+    expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));

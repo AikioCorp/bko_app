@@ -1,15 +1,15 @@
-import '../../../core/widgets/episode_publication_label.dart';
 import 'dart:async';
-import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import '../../../core/network/bko_api.dart';
 import '../../../core/theme/bko_theme.dart';
 import '../../../core/utils/html_entity_decoder.dart';
 import '../../../core/widgets/bko_bounceable.dart';
 import '../../../core/widgets/bko_haptics.dart';
+import '../../../core/widgets/episode_publication_label.dart';
 import '../../shell/shell_providers.dart';
 
 class HeroBannerSlider extends ConsumerStatefulWidget {
@@ -28,6 +28,8 @@ class HeroBannerSlider extends ConsumerStatefulWidget {
 
 class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
     with WidgetsBindingObserver {
+  static const double _carouselViewportFraction = 0.87;
+
   late final PageController _pageController;
   int _currentIndex = 0;
   Timer? _autoSlideTimer;
@@ -44,7 +46,8 @@ class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _pageController = PageController();
+    _pageController =
+        PageController(viewportFraction: _carouselViewportFraction);
     _startAutoSlide();
   }
 
@@ -77,7 +80,7 @@ class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
     _isUserInteracting = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (_pageController.hasClients && widget.slides.isNotEmpty) {
+      if (_pageController.hasClients && widget.slides.length > 1) {
         _pageController.jumpToPage(_currentIndex);
       }
       _startAutoSlide();
@@ -120,200 +123,440 @@ class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
     return t;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (widget.slides.isEmpty) return const SizedBox.shrink();
+  String _extractCategoryName(Map slide, Map<String, dynamic> ep, Map? podcast) {
+    String? pick(dynamic raw) {
+      if (raw is String && raw.trim().isNotEmpty) {
+        return decodeHtmlEntities(raw).trim();
+      }
+      if (raw is Map) {
+        final name = raw['name'] ?? raw['label'] ?? raw['title'];
+        if (name is String && name.trim().isNotEmpty) {
+          return decodeHtmlEntities(name).trim();
+        }
+      }
+      return null;
+    }
 
-    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    return Column(children: [
-      SizedBox(
-        height: 156 + 106 * (scale - 1),
-        child: NotificationListener<ScrollNotification>(
-          onNotification: (notification) {
-            if (notification is ScrollStartNotification &&
-                notification.dragDetails != null) {
-              _isUserInteracting = true;
-            } else if (notification is ScrollEndNotification) {
-              _isUserInteracting = false;
-            }
-            return false;
-          },
-          child: PageView.builder(
-            controller: _pageController,
-            itemCount: widget.slides.length,
-            onPageChanged: (index) => setState(() => _currentIndex = index),
-            itemBuilder: (context, index) {
-              final slide = widget.slides[index] as Map;
-              final ep = Map<String, dynamic>.from(
-                  slide['episode'] is Map ? slide['episode'] : slide);
-              final podcast =
-                  ep['podcast'] is Map ? ep['podcast'] as Map : null;
-              final cover = BkoApi.extractCoverUrl(ep) ?? '';
-              final current = ref.watch(activeEpisodeProvider);
-              final isCurrent = current.hasActiveEpisode &&
-                  current.episodeId == ep['id']?.toString();
-              final playing = isCurrent && current.isPlaying;
-              final loading = isCurrent && current.isLoading;
-              return Container(
-                margin: const EdgeInsets.symmetric(horizontal: 20),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20),
-                  color: BkoTheme.getBgSurface(context),
-                ),
-                child: Row(
+    String? pickFromTopics(dynamic rawTopics) {
+      if (rawTopics is! List || rawTopics.isEmpty) return null;
+      for (final item in rawTopics) {
+        if (item is Map) {
+          final nested = pick(item['topic']) ?? pick(item);
+          if (nested != null && nested.isNotEmpty) return nested;
+        } else {
+          final direct = pick(item);
+          if (direct != null && direct.isNotEmpty) return direct;
+        }
+      }
+      return null;
+    }
+
+    return pick(ep['category']) ??
+        pick(ep['categoryName']) ??
+        pick(podcast?['category']) ??
+        pick(podcast?['categoryName']) ??
+        pickFromTopics(ep['topics']) ??
+        pickFromTopics(podcast?['topics']) ??
+        pick(slide['label']) ??
+        'Sélection';
+  }
+
+  String _formatMetaLine(Map<String, dynamic> ep, Map? podcast) {
+    final showName =
+        decodeHtmlEntities(podcast?['name'] ?? ep['showName']).trim();
+    final durationSeconds = (ep['durationSeconds'] as num?)?.toInt() ?? 0;
+    final durationLabel =
+        durationSeconds > 0 ? '${(durationSeconds / 60).round()} min' : '';
+    return [
+      if (showName.isNotEmpty) showName,
+      if (durationLabel.isNotEmpty) durationLabel,
+    ].join(' · ');
+  }
+
+  Widget _buildCard(BuildContext context, int index, double cardHeight) {
+    final slide = widget.slides[index] as Map;
+    final ep = Map<String, dynamic>.from(
+        slide['episode'] is Map ? slide['episode'] : slide);
+    final podcast = ep['podcast'] is Map ? ep['podcast'] as Map : null;
+    final cover = BkoApi.extractCoverUrl(ep) ?? '';
+    final isVideo = BkoApi.extractVideoUrl(ep) != null;
+
+    final current = ref.watch(activeEpisodeProvider);
+    final isCurrent =
+        current.hasActiveEpisode && current.episodeId == ep['id']?.toString();
+    final playing = isCurrent && current.isPlaying;
+    final loading = isCurrent && current.isLoading;
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = BkoTheme.getBgSurface(context);
+    final surfaceElevated = BkoTheme.getBgSurfaceElevated(context);
+    final borderSubtle = BkoTheme.getBorderSubtle(context);
+    final textPri = BkoTheme.getTextPrimary(context);
+    final textSec = BkoTheme.getTextSecondary(context);
+    final accent = BkoTheme.getAccent(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+
+    final isEven = index.isEven;
+    final gradientStart = isDark
+        ? Color.lerp(surfaceElevated, BkoTheme.goldAccent, isEven ? 0.14 : 0.08)!
+        : Color.lerp(surface, BkoTheme.goldAccent, isEven ? 0.12 : 0.07)!;
+    final gradientMid = isDark
+        ? Color.lerp(surfaceElevated, surface, 0.45)!
+        : Color.lerp(surface, surfaceElevated, 0.35)!;
+    final cardBorder = isDark
+        ? Color.lerp(borderSubtle, BkoTheme.goldAccent, isEven ? 0.24 : 0.16)!
+        : Color.lerp(borderSubtle, accent, isEven ? 0.22 : 0.14)!;
+
+    final categoryLabel = _extractCategoryName(slide, ep, podcast);
+    final metaLine = _formatMetaLine(ep, podcast);
+    final title = _cleanText(ep['title'], max: 96);
+
+    void triggerPlay() {
+      BkoHaptics.light();
+      widget.onPlay(ep);
+    }
+
+    return Semantics(
+      container: true,
+      label: '$categoryLabel, $title',
+      child: Container(
+        key: Key('hero_slide_card_$index'),
+        height: cardHeight,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: cardBorder, width: 1),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [gradientStart, gradientMid, surface],
+            stops: const [0.0, 0.52, 1.0],
+          ),
+        ),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     BkoBounceable(
-                      onTap: () => widget.onPlay(ep),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
-                        child: SizedBox(
-                          width: 88,
-                          height: 88,
-                          child: cover.isEmpty
-                              ? ColoredBox(
-                                  color: BkoTheme.getBgSurfaceElevated(context),
-                                  child: Icon(IconsaxPlusLinear.microphone_2,
-                                      size: 24,
-                                      color: BkoTheme.getAccent(context)))
-                              : CachedNetworkImage(
-                                  imageUrl: cover,
-                                  fit: BoxFit.cover,
-                                  placeholder: (_, url) => ColoredBox(
-                                      color: BkoTheme.getBgSurfaceElevated(
-                                          context)),
-                                  errorWidget: (_, url, error) => ColoredBox(
-                                      color: BkoTheme.getBgSurfaceElevated(
-                                          context),
-                                      child: Icon(
-                                          IconsaxPlusLinear.microphone_2,
-                                          color: BkoTheme.getAccent(context)))),
+                      onTap: triggerPlay,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: borderSubtle,
+                            width: 1,
+                          ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(_cleanText(ep['title'], max: 90),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: BkoTheme.fontPoppins(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                  height: 1.3,
-                                  color: BkoTheme.getTextPrimary(context))),
-                          EpisodePublicationLabel(episode: ep),
-                          const SizedBox(height: 4),
-                          Expanded(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(15),
+                          child: SizedBox(
+                            width: 96,
+                            height: 96,
+                            child: Stack(
+                              fit: StackFit.expand,
                               children: [
-                                Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(bottom: 12),
-                                    child: Text(
-                                        decodeHtmlEntities(podcast?['name']),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: BkoTheme.fontPoppins(
-                                            fontSize: 11,
-                                            color: BkoTheme.getTextSecondary(
-                                                context))),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                SizedBox(
-                                  width: 48,
-                                  height: 48,
-                                  child: Center(
-                                    child: IconButton.filled(
-                                      tooltip: loading
-                                          ? 'Chargement'
-                                          : playing
-                                              ? 'Pause'
-                                              : 'Lire',
-                                      style: IconButton.styleFrom(
-                                        backgroundColor:
-                                            BkoTheme.getPrimaryButtonBg(
-                                                context),
-                                        foregroundColor:
-                                            BkoTheme.getPrimaryButtonText(
-                                                context),
-                                        minimumSize: const Size(32, 32),
-                                        maximumSize: const Size(32, 32),
-                                        padding: EdgeInsets.zero,
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.padded,
+                                cover.isEmpty
+                                    ? ColoredBox(
+                                        color: surfaceElevated,
+                                        child: Center(
+                                          child: Icon(
+                                            IconsaxPlusLinear.microphone_2,
+                                            size: 28,
+                                            color: accent,
+                                          ),
+                                        ),
+                                      )
+                                    : CachedNetworkImage(
+                                        imageUrl: cover,
+                                        fit: BoxFit.cover,
+                                        memCacheWidth: (96 * dpr).round(),
+                                        placeholder: (_, __) =>
+                                            ColoredBox(color: surfaceElevated),
+                                        errorWidget: (_, __, ___) => ColoredBox(
+                                          color: surfaceElevated,
+                                          child: Center(
+                                            child: Icon(
+                                              IconsaxPlusLinear.microphone_2,
+                                              size: 28,
+                                              color: accent,
+                                            ),
+                                          ),
+                                        ),
                                       ),
-                                      onPressed: () {
-                                        BkoHaptics.light();
-                                        widget.onPlay(ep);
-                                      },
-                                      icon: loading
-                                          ? SizedBox(
-                                              width: 16,
-                                              height: 16,
-                                              child: CircularProgressIndicator(
-                                                  strokeWidth: 2,
-                                                  color: BkoTheme
-                                                      .getPrimaryButtonText(
-                                                          context)))
-                                          : Icon(
-                                              playing
-                                                  ? IconsaxPlusLinear.pause
-                                                  : IconsaxPlusLinear.play,
-                                              size: 15),
+                                if (playing)
+                                  ColoredBox(
+                                    color: BkoTheme.mediaBackground
+                                        .withValues(alpha: 0.42),
+                                    child: const Center(
+                                      child: Icon(
+                                        IconsaxPlusBold.pause,
+                                        size: 22,
+                                        color: BkoTheme.goldAccent,
+                                      ),
                                     ),
                                   ),
-                                ),
                               ],
                             ),
                           ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent.withValues(
+                                alpha: isDark ? 0.16 : 0.11,
+                              ),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: accent.withValues(
+                                  alpha: isDark ? 0.30 : 0.22,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              categoryLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: BkoTheme.fontPoppins(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                height: 1.25,
+                                color: accent,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: BkoTheme.fontPoppins(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              height: 1.24,
+                              letterSpacing: -0.2,
+                              color: textPri,
+                            ),
+                          ),
+                          if (metaLine.isNotEmpty) ...[
+                            const SizedBox(height: 5),
+                            Text(
+                              metaLine,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: BkoTheme.fontLato(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                height: 1.25,
+                                color: textSec,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
                   ],
                 ),
-              );
-            },
-          ),
+                EpisodePublicationLabel(episode: ep),
+              ],
+            ),
+            Row(
+              children: [
+                Semantics(
+                  button: true,
+                  label: loading
+                      ? 'Chargement'
+                      : playing
+                          ? 'Pause'
+                          : 'Écouter',
+                  child: BkoBounceable(
+                    onTap: triggerPlay,
+                    child: Container(
+                      key: Key('hero_listen_pill_$index'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: BkoTheme.goldAccent,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (loading)
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: BkoTheme.onBrand,
+                              ),
+                            )
+                          else
+                            Icon(
+                              playing
+                                  ? IconsaxPlusBold.pause
+                                  : IconsaxPlusBold.play,
+                              size: 14,
+                              color: BkoTheme.onBrand,
+                            ),
+                          const SizedBox(width: 7),
+                          Text(
+                            loading
+                                ? 'Chargement'
+                                : playing
+                                    ? 'En lecture'
+                                    : 'Écouter',
+                            maxLines: 1,
+                            softWrap: false,
+                            style: BkoTheme.fontPoppins(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              height: 1.15,
+                              color: BkoTheme.onBrand,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (isVideo) ...[
+                  const SizedBox(width: 10),
+                  Tooltip(
+                    message: 'Épisode vidéo',
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: surfaceElevated,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: borderSubtle),
+                      ),
+                      child: Icon(
+                        IconsaxPlusLinear.video_play,
+                        size: 14,
+                        color: textSec,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
         ),
       ),
-      if (widget.slides.length > 1)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Row(
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.slides.isEmpty) return const SizedBox.shrink();
+
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final cardHeight = (206 + 112 * (scale - 1)).clamp(206.0, 320.0);
+    final isSingle = widget.slides.length == 1;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (isSingle)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: _buildCard(context, 0, cardHeight),
+          )
+        else
+          SizedBox(
+            height: cardHeight,
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (notification) {
+                if (notification is ScrollStartNotification &&
+                    notification.dragDetails != null) {
+                  _isUserInteracting = true;
+                } else if (notification is ScrollEndNotification) {
+                  _isUserInteracting = false;
+                }
+                return false;
+              },
+              child: PageView.builder(
+                key: const Key('hero_banner_page_view'),
+                controller: _pageController,
+                padEnds: false,
+                itemCount: widget.slides.length,
+                onPageChanged: (index) => setState(() => _currentIndex = index),
+                itemBuilder: (context, index) {
+                  final isFirst = index == 0;
+                  final isLast = index == widget.slides.length - 1;
+                  return Padding(
+                    padding: EdgeInsets.only(
+                      left: isFirst ? 20 : 12,
+                      right: isLast ? 20 : 0,
+                    ),
+                    child: _buildCard(context, index, cardHeight),
+                  );
+                },
+              ),
+            ),
+          ),
+        if (widget.slides.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(
                 widget.slides.length,
                 (index) => Semantics(
-                    label: 'Suggestion ${index + 1}',
-                    selected: index == _currentIndex,
-                    button: true,
-                    child: GestureDetector(
-                        onTap: () => _pageController.animateToPage(index,
-                            duration: const Duration(milliseconds: 400),
-                            curve: Curves.easeInOutCubic),
-                        child: SizedBox(
-                            width: 32,
-                            height: 32,
-                            child: Center(
-                                child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 300),
-                              curve: Curves.easeOutCubic,
-                              width: index == _currentIndex ? 16 : 4,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(99),
-                                  color: index == _currentIndex
-                                      ? BkoTheme.getTextPrimary(context)
-                                      : BkoTheme.getTextMuted(context)),
-                            ))))),
-              )),
-        ),
-    ]);
+                  label: 'Suggestion ${index + 1}',
+                  selected: index == _currentIndex,
+                  button: true,
+                  child: GestureDetector(
+                    onTap: () => _pageController.animateToPage(
+                      index,
+                      duration: const Duration(milliseconds: 400),
+                      curve: Curves.easeInOutCubic,
+                    ),
+                    child: SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: Center(
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 280),
+                          curve: Curves.easeOutCubic,
+                          width: index == _currentIndex ? 18 : 5,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(99),
+                            color: index == _currentIndex
+                                ? BkoTheme.getAccent(context)
+                                : BkoTheme.getTextMuted(context)
+                                    .withValues(alpha: 0.45),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 }
