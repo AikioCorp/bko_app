@@ -7,6 +7,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import '../../core/network/bko_api.dart';
 import '../../core/theme/bko_theme.dart';
+import '../../core/utils/html_entity_decoder.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/bko_toast.dart';
@@ -769,15 +770,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 ? raw['podcast'] as Map
                 : (raw as Map);
             final cover = '${podcast['cover'] ?? ''}';
-            final name = '${podcast['name'] ?? 'Émission'}';
+            final name =
+                decodeHtmlEntities(podcast['name'], fallback: 'Émission');
             final authorCandidate = podcast['author']?['fullName'] ??
                 podcast['author']?['name'] ??
                 podcast['organization']?['name'];
-            final authorStr = (authorCandidate != null &&
-                    authorCandidate.toString().trim().isNotEmpty &&
-                    authorCandidate.toString().trim().toLowerCase() !=
-                        'bamako podcast')
-                ? authorCandidate.toString().trim()
+            final decodedAuthor = decodeHtmlEntities(authorCandidate).trim();
+            final authorStr = (decodedAuthor.isNotEmpty &&
+                    decodedAuthor.toLowerCase() != 'bamako podcast')
+                ? decodedAuthor
                 : null;
             final count =
                 podcast['_count']?['episodes'] ?? podcast['episodesCount'];

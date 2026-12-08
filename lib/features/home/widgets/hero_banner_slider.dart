@@ -7,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import '../../../core/network/bko_api.dart';
 import '../../../core/theme/bko_theme.dart';
+import '../../../core/utils/html_entity_decoder.dart';
 import '../../../core/widgets/bko_bounceable.dart';
 import '../../../core/widgets/bko_haptics.dart';
 import '../../shell/shell_providers.dart';
@@ -108,12 +109,7 @@ class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
 
   String _cleanText(String? input, {int max = 140}) {
     if (input == null || input.isEmpty) return '';
-    String t = input
-        .replaceAll(RegExp(r'<[^>]+>'), ' ')
-        .replaceAll(RegExp(r'&#39;|&#x27;|&apos;'), "'")
-        .replaceAll('&quot;', '"')
-        .replaceAll('&amp;', '&')
-        .replaceAll('&nbsp;', ' ')
+    String t = decodeHtmlEntities(input.replaceAll(RegExp(r'<[^>]+>'), ' '))
         .replaceAll(RegExp(r'https?:\/\/\S+'), '')
         .replaceAll(RegExp(r'[-_=]{4,}'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
@@ -218,7 +214,8 @@ class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
                                 Expanded(
                                   child: Padding(
                                     padding: const EdgeInsets.only(bottom: 12),
-                                    child: Text('${podcast?['name'] ?? ''}',
+                                    child: Text(
+                                        decodeHtmlEntities(podcast?['name']),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: BkoTheme.fontPoppins(

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../core/network/bko_api.dart';
 import '../../core/theme/bko_theme.dart';
+import '../../core/utils/html_entity_decoder.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import '../../core/widgets/bko_toast.dart';
 import '../../core/widgets/skeleton_loaders.dart';
@@ -468,7 +469,7 @@ class _PlaylistDetailsScreenState
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${ep['title'] ?? ''}',
+                              decodeHtmlEntities(ep['title']),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: BkoTheme.fontLato(
@@ -479,7 +480,7 @@ class _PlaylistDetailsScreenState
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${podcast?['name'] ?? ''}',
+                              decodeHtmlEntities(podcast?['name']),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: BkoTheme.fontLato(
@@ -491,8 +492,8 @@ class _PlaylistDetailsScreenState
                     ),
                     BkoPlayButton(
                       episodeId: episodeId,
-                      title: '${ep['title'] ?? ''}',
-                      showName: '${podcast?['name'] ?? ''}',
+                      title: decodeHtmlEntities(ep['title']),
+                      showName: decodeHtmlEntities(podcast?['name']),
                       duration: label,
                       coverUrl: cover,
                       audioUrl: audioUrl,

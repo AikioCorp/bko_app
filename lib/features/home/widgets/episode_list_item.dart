@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import '../../../core/network/bko_api.dart';
 import '../../../core/theme/bko_theme.dart';
+import '../../../core/utils/html_entity_decoder.dart';
 import '../../../core/widgets/bko_bounceable.dart';
 import '../../../core/widgets/bko_haptics.dart';
 import '../../downloads/download_manager.dart';
@@ -58,10 +59,10 @@ class EpisodeListItem extends ConsumerWidget {
     final downloads = ref.watch(downloadProvider);
 
     final podcast = ep['podcast'] is Map ? ep['podcast'] as Map : null;
-    final podcastName = '${podcast?['name'] ?? ''}';
+    final podcastName = decodeHtmlEntities(podcast?['name']);
     final podcastSlug = '${podcast?['slug'] ?? ''}';
     final episodeSlug = '${ep['slug'] ?? ''}';
-    final title = '${ep['title'] ?? 'Épisode'}';
+    final title = decodeHtmlEntities(ep['title'], fallback: 'Épisode');
     final coverUrl = BkoApi.extractCoverUrl(ep) ??
         '${ep['cover'] ?? podcast?['cover'] ?? ''}';
 

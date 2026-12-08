@@ -8,6 +8,7 @@ import '../../core/network/bko_api.dart';
 import '../../core/network/bko_telemetry.dart';
 import '../../core/theme/bko_theme.dart';
 import '../../core/theme/theme_provider.dart';
+import '../../core/utils/html_entity_decoder.dart';
 import '../auth/auth_controller.dart';
 import '../downloads/download_manager.dart';
 import '../player/full_audio_player_sheet.dart';
@@ -98,9 +99,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       }
     }
     ref.read(localDiscoveryProvider).record(ep);
-    final title = ep['title'] ?? 'Épisode';
-    final podcastName =
-        ep['podcast']?['name']?.toString() ?? ep['showName']?.toString() ?? '';
+    final title = decodeHtmlEntities(ep['title'], fallback: 'Épisode');
+    final podcastName = decodeHtmlEntities(
+        ep['podcast']?['name'] ?? ep['showName']);
     final durationSeconds = ep['durationSeconds'] ?? 1800;
     final duration = '${(durationSeconds / 60).round()} min';
     final cover = BkoApi.extractCoverUrl(ep) ??
@@ -1149,9 +1150,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   String _shelfSubtitle(Map<String, dynamic> content, bool podcastRow) {
     if (podcastRow) {
-      return '${content['author']?['name'] ?? content['organization']?['name'] ?? 'Émission'}';
+      return decodeHtmlEntities(
+          content['author']?['name'] ?? content['organization']?['name'],
+          fallback: 'Émission');
     }
-    final name = '${content['podcast']?['name'] ?? ''}';
+    final name = decodeHtmlEntities(content['podcast']?['name']);
     final seconds = (content['durationSeconds'] as num?) ?? 0;
     return [
       if (name.isNotEmpty) name,
@@ -1242,7 +1245,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ]),
                   ),
                   const SizedBox(height: 10),
-                  Text('${ep['title'] ?? 'Épisode'}',
+                  Text(decodeHtmlEntities(ep['title'], fallback: 'Épisode'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: BkoTheme.fontLato(
@@ -1338,7 +1341,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               final batchId = attribution?['batchId']?.toString();
               final card = Semantics(
                 button: true,
-                label: '${content[podcastRow ? 'name' : 'title']}',
+                label: decodeHtmlEntities(content[podcastRow ? 'name' : 'title']),
                 child: BkoBounceable(
                     onTap: () {
                       if (!podcastRow) {
@@ -1382,7 +1385,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               ]),
                               const SizedBox(height: 12),
                               Text(
-                                  '${content[podcastRow ? 'name' : 'title'] ?? ''}',
+                                  decodeHtmlEntities(
+                                      content[podcastRow ? 'name' : 'title']),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: BkoTheme.fontLato(

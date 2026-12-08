@@ -7,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import '../../core/network/bko_api.dart';
 import '../../core/theme/bko_theme.dart';
+import '../../core/utils/html_entity_decoder.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/equalizer_loader.dart';
@@ -268,8 +269,9 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
 
   void _triggerPlayEpisode(Map<String, dynamic> ep) {
     BkoHaptics.light();
-    final title = ep['title'] ?? 'Épisode';
-    final podcastName = ep['podcast']?['name']?.toString() ?? ep['showName']?.toString() ?? '';
+    final title = decodeHtmlEntities(ep['title'], fallback: 'Épisode');
+    final podcastName =
+        decodeHtmlEntities(ep['podcast']?['name'] ?? ep['showName']);
     final durationSeconds = ep['durationSeconds'] ?? 1800;
     final duration = '${(durationSeconds / 60).round()} min';
     final cover = ep['cover'] ?? ep['podcast']?['cover'] ?? '';
@@ -806,14 +808,14 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
 
           final pod = Map<String, dynamic>.from(_podcasts[index]);
           final cover = pod['cover'] ?? '';
-          final name = pod['name'] ?? 'Émission';
+          final name = decodeHtmlEntities(pod['name'], fallback: 'Émission');
           final authorCandidate = pod['author']?['name'] ??
               pod['author']?['fullName'] ??
               pod['organization']?['name'];
-          final authorStr = (authorCandidate != null &&
-                  authorCandidate.toString().trim().isNotEmpty &&
-                  authorCandidate.toString().trim().toLowerCase() != 'bamako podcast')
-              ? authorCandidate.toString().trim()
+          final decodedAuthor = decodeHtmlEntities(authorCandidate).trim();
+          final authorStr = (decodedAuthor.isNotEmpty &&
+                  decodedAuthor.toLowerCase() != 'bamako podcast')
+              ? decodedAuthor
               : null;
           final lang = pod['primaryLanguage']?['name']?.toString();
           final subtitleParts = [

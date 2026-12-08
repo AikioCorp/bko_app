@@ -8,6 +8,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/network/bko_api.dart';
 import '../../core/theme/bko_theme.dart';
+import '../../core/utils/html_entity_decoder.dart';
 import '../../core/widgets/app_back_button.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_download_toast.dart';
@@ -378,11 +379,15 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
       );
     }
 
-    final title = _episode?['title'] ?? 'Détail Épisode';
-    final description = _episode?['description'] ??
-        'Aucune description disponible pour cet épisode.';
+    final title =
+        decodeHtmlEntities(_episode?['title'], fallback: 'Détail Épisode');
+    final description = decodeHtmlEntities(
+      _episode?['description'],
+      fallback: 'Aucune description disponible pour cet épisode.',
+    );
     final cover = BkoApi.extractCoverUrl(_episode ?? const {}, podcast: _podcast) ?? (_episode?['cover'] ?? _podcast?['cover'] ?? '');
-    final podcastName = _podcast?['name'] ?? 'Podcast';
+    final podcastName =
+        decodeHtmlEntities(_podcast?['name'], fallback: 'Podcast');
     final durationSec = _episode?['durationSeconds'] ?? 2400;
     final minutes = (durationSec / 60).round();
     final durationLabel = '$minutes min';

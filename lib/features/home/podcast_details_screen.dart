@@ -8,6 +8,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import '../../core/network/bko_api.dart';
 import '../../core/theme/bko_theme.dart';
+import '../../core/utils/html_entity_decoder.dart';
 import '../../core/widgets/app_back_button.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
@@ -116,7 +117,7 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
             )),
           )),
           const SizedBox(height: 8),
-          Text('${ep['title'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis,
+          Text(decodeHtmlEntities(ep['title']), maxLines: 2, overflow: TextOverflow.ellipsis,
             style: BkoTheme.fontPoppins(fontSize: 13, fontWeight: FontWeight.w600, color: BkoTheme.getTextPrimary(context))),
           Row(children: [
             Expanded(child: Text(seconds > 0 ? '${(seconds / 60).round()} min' : '',
@@ -125,8 +126,8 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
               icon: Icon(IconsaxPlusLinear.more, color: BkoTheme.getTextSecondary(context)),
               onPressed: () => EpisodeActionsSheet.show(context, ep)),
             BkoPlayButton(
-              episodeId: '${ep['id'] ?? ''}', title: '${ep['title'] ?? ''}',
-              showName: '${_podcast?['name'] ?? ''}', duration: seconds > 0 ? '${(seconds / 60).round()} min' : '',
+              episodeId: '${ep['id'] ?? ''}', title: decodeHtmlEntities(ep['title']),
+              showName: decodeHtmlEntities(_podcast?['name']), duration: seconds > 0 ? '${(seconds / 60).round()} min' : '',
               coverUrl: cover, audioUrl: BkoApi.extractAudioUrl(ep), videoUrl: BkoApi.extractVideoUrl(ep),
               podcastId: '${_podcast?['id'] ?? ''}',
               podcastSlug: widget.slug, episodeSlug: '${ep['slug'] ?? ''}',
@@ -274,8 +275,8 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
         active.isPlaying;
 
     await ref.read(activeEpisodeProvider.notifier).handlePlayOrPause(
-          title: '${ep['title'] ?? ''}',
-          showName: '${_podcast?['name'] ?? ''}',
+          title: decodeHtmlEntities(ep['title']),
+          showName: decodeHtmlEntities(_podcast?['name']),
           duration: durationSeconds > 0
               ? '${(durationSeconds / 60).round()} min'
               : '',
@@ -421,9 +422,12 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
       );
     }
 
-    final name = _podcast?['name'] ?? widget.slug.toUpperCase();
-    final description = _podcast?['description'] ??
-        'Découvrez ce podcast d\'exception sur Bamako Podcast.';
+    final name = decodeHtmlEntities(_podcast?['name'],
+        fallback: widget.slug.toUpperCase());
+    final description = decodeHtmlEntities(
+      _podcast?['description'],
+      fallback: 'Découvrez ce podcast d\'exception sur Bamako Podcast.',
+    );
     final coverUrl = _podcast?['cover'] ?? '';
     final countryFlag = _podcast?['country']?['flagEmoji'] ?? '🇲🇱';
     final countryName = _podcast?['country']?['name'] ?? 'Mali';
@@ -839,7 +843,7 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
                     final item =
                         Map<String, dynamic>.from(_similarPodcasts[index]);
                     final simSlug = '${item['slug'] ?? ''}';
-                    final simName = '${item['name'] ?? ''}';
+                    final simName = decodeHtmlEntities(item['name']);
                     final simCover = '${item['cover'] ?? ''}';
                     final epCount = item['_count']?['episodes'] ?? 0;
 

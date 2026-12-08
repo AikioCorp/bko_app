@@ -7,6 +7,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../core/network/bko_api.dart';
 import '../../../core/theme/bko_theme.dart';
+import '../../../core/utils/html_entity_decoder.dart';
 import '../../../core/widgets/bko_download_toast.dart';
 import '../../../core/widgets/bko_toast.dart';
 import '../../auth/auth_controller.dart';
@@ -72,8 +73,8 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
 
     return QueueItem(
       episodeId: '${ep['id'] ?? ''}',
-      title: '${ep['title'] ?? 'Épisode'}',
-      showName: '${podcast?['name'] ?? ''}',
+      title: decodeHtmlEntities(ep['title'], fallback: 'Épisode'),
+      showName: decodeHtmlEntities(podcast?['name']),
       duration: durationLabel,
       coverUrl: BkoApi.extractCoverUrl(ep) ??
           '${ep['cover'] ?? podcast?['cover'] ?? ''}',
@@ -145,8 +146,10 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
       final podcast = ep['podcast'] is Map ? ep['podcast'] as Map : null;
       BkoToast.showLibrary(
         context,
-        title: '${ep['title'] ?? 'Épisode'}',
-        podcastName: podcast?['name'],
+        title: decodeHtmlEntities(ep['title'], fallback: 'Épisode'),
+        podcastName: podcast?['name'] == null
+            ? null
+            : decodeHtmlEntities(podcast?['name']),
         isSaved: !currentSaved,
       );
     } catch (_) {
@@ -214,7 +217,8 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
     final ep = widget.episode;
     final podcast = ep['podcast'] is Map ? ep['podcast'] as Map : null;
     final podcastId = '${podcast?['id'] ?? ep['podcastId'] ?? ''}';
-    final podcastName = '${podcast?['name'] ?? 'cette émission'}';
+    final podcastName =
+        decodeHtmlEntities(podcast?['name'], fallback: 'cette émission');
     final auth = ref.read(authProvider);
     if (!auth.isAuthenticated || auth.token == null) {
       AuthRequiredModal.show(context, actionTitle: 'masquer cette émission',
@@ -258,8 +262,8 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
   Widget build(BuildContext context) {
     final ep = widget.episode;
     final podcast = ep['podcast'] is Map ? ep['podcast'] as Map : null;
-    final title = '${ep['title'] ?? 'Épisode'}';
-    final rawPodcastName = '${podcast?['name'] ?? ''}'.trim();
+    final title = decodeHtmlEntities(ep['title'], fallback: 'Épisode');
+    final rawPodcastName = decodeHtmlEntities(podcast?['name']).trim();
     final podcastName = (rawPodcastName.isNotEmpty &&
             rawPodcastName.toLowerCase() != 'bamako podcast')
         ? rawPodcastName
