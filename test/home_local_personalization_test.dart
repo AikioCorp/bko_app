@@ -3,6 +3,7 @@ import 'package:bko_app/core/theme/bko_theme.dart';
 import 'package:bko_app/features/auth/auth_controller.dart';
 import 'package:bko_app/features/home/home_providers.dart';
 import 'package:bko_app/features/home/home_screen.dart';
+import 'package:bko_app/features/home/recommendation_providers.dart';
 import 'package:bko_app/features/home/widgets/episode_actions_sheet.dart';
 import 'package:bko_app/features/shell/shell_providers.dart';
 import 'package:flutter/material.dart';
@@ -39,6 +40,9 @@ void main() {
       authProvider.overrideWith(
           (ref) => AuthNotifier.withInitialState(const AuthState())),
       homeDataProvider.overrideWith((ref) => FixtureHome(ref)),
+      trendingRecommendationsProvider.overrideWith((ref) async => []),
+      forYouRecommendationsProvider.overrideWith((ref) async => []),
+      recommendationShelvesProvider.overrideWith((ref) async => []),
     ]);
     addTearDown(container.dispose);
     await tester.pumpWidget(UncontrolledProviderScope(
@@ -56,6 +60,7 @@ void main() {
     expect(find.text('Parce que tu as écouté Les conversations'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('episode menu adjusts recommendations without login',
@@ -83,13 +88,14 @@ void main() {
                         child: const Text('Menu')))))));
     await tester.tap(find.text('Menu'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Moins de ce genre'));
+    await tester.ensureVisible(find.text('Moins de contenus comme ça'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Moins de ce genre'));
+    await tester.tap(find.text('Moins de contenus comme ça'));
     await tester.pumpAndSettle();
     expect(local.allows(episode(2)), isFalse);
     expect(find.byType(BottomSheet), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
   });
 }

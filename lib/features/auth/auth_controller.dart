@@ -1,4 +1,6 @@
 import '../../core/analytics/bko_posthog.dart';
+import '../../core/local_discovery.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -251,6 +253,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         user: user,
       );
       PushNotificationService.instance.syncTokenWithBackend(null, authToken: token);
+      _mergeGuestDiscovery(token, user);
       final onboardingDone = user?['onboardingCompleted'] == true ||
           (user?['recommendationProfile'] is Map &&
               user?['recommendationProfile']['onboardingCompleted'] == true);
@@ -370,6 +373,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
             user: user,
           );
           PushNotificationService.instance.syncTokenWithBackend(null, authToken: token);
+          _mergeGuestDiscovery(token, user);
         }
 
         final onboardingDone = user['onboardingCompleted'] == true;
@@ -454,6 +458,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           user: user,
         );
         PushNotificationService.instance.syncTokenWithBackend(null, authToken: token);
+        _mergeGuestDiscovery(token, user);
 
         final onboardingDone = user['onboardingCompleted'] == true;
         return (ok: true, error: null, onboardingCompleted: onboardingDone);
@@ -503,6 +508,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  void _mergeGuestDiscovery(String token, Map<String, dynamic>? user) {
+    final userId = user?['id']?.toString() ?? '';
+    if (_ref == null || token.isEmpty || userId.isEmpty) return;
+    unawaited(
+      _ref!.read(localDiscoveryProvider).mergeToAccount(
+            token: token,
+            userId: userId,
+          ),
+    );
+  }
+
   void _restoreIdleState() {
     state = AuthState(
       isAuthenticated: state.isAuthenticated,
@@ -539,6 +555,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         user: user,
       );
       PushNotificationService.instance.syncTokenWithBackend(null, authToken: token);
+      _mergeGuestDiscovery(token, user);
 
       final onboardingDone = user['onboardingCompleted'] == true;
       return (ok: true, error: null, onboardingCompleted: onboardingDone);

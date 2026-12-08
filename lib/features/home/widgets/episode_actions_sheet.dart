@@ -13,6 +13,7 @@ import '../../../core/widgets/bko_toast.dart';
 import '../../auth/auth_controller.dart';
 import '../../auth/auth_modal.dart';
 import '../../downloads/download_manager.dart';
+import '../recommendation_providers.dart';
 import '../../library/library_screen.dart';
 import '../../library/likes_provider.dart';
 import '../../library/widgets/playlist_picker_sheet.dart';
@@ -192,12 +193,45 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
   }
 
   Future<void> _handleNotInterested() async {
-    final episodeId = '${widget.episode['id'] ?? ''}';
+    final ep = widget.episode;
+    final episodeId = '${ep['id'] ?? ''}';
     final auth = ref.read(authProvider);
-    await ref.read(localDiscoveryProvider).lessLike(widget.episode);
+    final local = ref.read(localDiscoveryProvider);
+    await local.lessLike(ep);
+    ref.invalidate(forYouRecommendationsProvider);
+    ref.invalidate(recommendationShelvesProvider);
     if (!mounted) return;
+    final toastContext = Navigator.of(context, rootNavigator: true).context;
     Navigator.pop(context);
-    if (auth.isAuthenticated && auth.token != null) {
+    if (toastContext.mounted) {
+      BkoToast.showInfo(
+        toastContext,
+        title: 'Préférence enregistrée',
+        message: 'Nous vous proposerons moins de contenus comme ça.',
+        actionLabel: 'Annuler',
+        onAction: () async {
+          await local.unhide(ep);
+          if (auth.isAuthenticated &&
+              auth.token != null &&
+              episodeId.isNotEmpty) {
+            try {
+              await BkoApi.delete(
+                '/recommendations/feedback',
+                body: {
+                  'targetType': 'EPISODE',
+                  'targetId': episodeId,
+                  'action': 'NOT_INTERESTED',
+                },
+                token: auth.token,
+              );
+            } catch (_) {}
+          }
+          ref.invalidate(forYouRecommendationsProvider);
+          ref.invalidate(recommendationShelvesProvider);
+        },
+      );
+    }
+    if (auth.isAuthenticated && auth.token != null && episodeId.isNotEmpty) {
       try {
         await BkoApi.post(
             '/recommendations/feedback',
@@ -538,8 +572,8 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
           _buildActionTile(
             icon: IconsaxPlusLinear.dislike,
             iconColor: textSec,
-            title: 'Moins de ce genre',
-            subtitle: 'Moins de recommandations de ce type',
+            title: 'Moins de contenus comme ça',
+            subtitle: 'Retirer et réduire les suggestions similaires',
             textPri: textPri,
             textSec: textSec,
             onTap: _handleNotInterested,

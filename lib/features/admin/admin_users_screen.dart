@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import '../../core/network/bko_api.dart';
 import '../../core/theme/bko_theme.dart';
+import '../../core/widgets/phone_number_formatter.dart';
 import '../../core/widgets/app_back_button.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
@@ -376,6 +378,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
 
     await showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: BkoTheme.getBgSurface(context),
       shape: const RoundedRectangleBorder(
@@ -387,6 +390,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
           return Padding(
             padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
             child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -418,8 +422,15 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                   _field(ctx, passCtrl, 'Mot de passe (min 8 car.) *', IconsaxPlusLinear.lock,
                       obscure: true),
                   const SizedBox(height: 10),
-                  _field(ctx, phoneCtrl, 'Téléphone (optionnel)', IconsaxPlusLinear.call,
-                      keyboardType: TextInputType.phone),
+                  _field(
+                    ctx,
+                    phoneCtrl,
+                    '70 00 00 90 (optionnel)',
+                    IconsaxPlusLinear.call,
+                    keyboardType: TextInputType.phone,
+                    prefixText: '+223 ',
+                    inputFormatters: const [PhoneNumberTextInputFormatter('ML')],
+                  ),
                   const SizedBox(height: 10),
                   _field(ctx, usernameCtrl, 'Nom d\'utilisateur (optionnel)', IconsaxPlusLinear.tag),
                   const SizedBox(height: 12),
@@ -491,7 +502,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                                     'fullName': nameCtrl.text.trim(),
                                     'email': emailCtrl.text.trim().toLowerCase(),
                                     'password': passCtrl.text,
-                                    'phoneNumber': phoneCtrl.text.trim().isEmpty ? null : phoneCtrl.text.trim(),
+                                    'phoneNumber': PhoneNumberTextInputFormatter.extractMaliDigits(phoneCtrl.text).isEmpty
+                                        ? null
+                                        : '+223${PhoneNumberTextInputFormatter.extractMaliDigits(phoneCtrl.text)}',
                                     'username': usernameCtrl.text.trim().isEmpty
                                         ? null
                                         : usernameCtrl.text.trim().toLowerCase(),
@@ -544,7 +557,11 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
     final userId = user['id'].toString();
     final nameCtrl = TextEditingController(text: (user['fullName'] ?? '').toString());
     final emailCtrl = TextEditingController(text: (user['email'] ?? '').toString());
-    final phoneCtrl = TextEditingController(text: (user['phoneNumber'] ?? '').toString());
+    final phoneCtrl = TextEditingController(
+      text: PhoneNumberTextInputFormatter.formatMaliNumber(
+        (user['phoneNumber'] ?? '').toString(),
+      ),
+    );
     final usernameCtrl = TextEditingController(text: (user['username'] ?? '').toString());
     final newPassCtrl = TextEditingController();
     bool isVerified = user['isVerified'] == true;
@@ -555,6 +572,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
 
     await showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: BkoTheme.getBgSurface(context),
       shape: const RoundedRectangleBorder(
@@ -566,6 +584,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
           return Padding(
             padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
             child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -594,8 +613,15 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                   _field(ctx, emailCtrl, 'Adresse e-mail', IconsaxPlusLinear.sms,
                       keyboardType: TextInputType.emailAddress),
                   const SizedBox(height: 10),
-                  _field(ctx, phoneCtrl, 'Téléphone', IconsaxPlusLinear.call,
-                      keyboardType: TextInputType.phone),
+                  _field(
+                    ctx,
+                    phoneCtrl,
+                    '70 00 00 90',
+                    IconsaxPlusLinear.call,
+                    keyboardType: TextInputType.phone,
+                    prefixText: '+223 ',
+                    inputFormatters: const [PhoneNumberTextInputFormatter('ML')],
+                  ),
                   const SizedBox(height: 10),
                   _field(ctx, usernameCtrl, 'Nom d\'utilisateur', IconsaxPlusLinear.tag),
                   const SizedBox(height: 10),
@@ -663,7 +689,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                                   {
                                     'fullName': nameCtrl.text.trim(),
                                     'email': emailCtrl.text.trim().toLowerCase(),
-                                    'phoneNumber': phoneCtrl.text.trim().isEmpty ? null : phoneCtrl.text.trim(),
+                                    'phoneNumber': PhoneNumberTextInputFormatter.extractMaliDigits(phoneCtrl.text).isEmpty
+                                        ? null
+                                        : '+223${PhoneNumberTextInputFormatter.extractMaliDigits(phoneCtrl.text)}',
                                     'username': usernameCtrl.text.trim().isEmpty
                                         ? null
                                         : usernameCtrl.text.trim().toLowerCase(),
@@ -741,14 +769,26 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
     IconData icon, {
     bool obscure = false,
     TextInputType? keyboardType,
+    String? prefixText,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return TextField(
       controller: ctrl,
       obscureText: obscure,
       keyboardType: keyboardType,
+      textInputAction: TextInputAction.done,
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+      onSubmitted: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+      inputFormatters: inputFormatters,
       style: BkoTheme.fontLato(fontSize: 14, color: BkoTheme.getTextPrimary(context)),
       decoration: InputDecoration(
         hintText: hint,
+        prefixText: prefixText,
+        prefixStyle: BkoTheme.fontLato(
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          color: BkoTheme.getTextPrimary(context),
+        ),
         hintStyle: BkoTheme.fontLato(fontSize: 13, color: BkoTheme.getTextSecondary(context)),
         prefixIcon: Icon(icon, size: 18, color: BkoTheme.getTextSecondary(context)),
         filled: true,

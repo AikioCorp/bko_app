@@ -47,15 +47,28 @@ class BkoPodcastApp extends ConsumerWidget {
       routerConfig: appRouter,
       builder: (context, child) {
         final dark = Theme.of(context).brightness == Brightness.dark;
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
-              .copyWith(
-            statusBarColor: Colors.transparent,
-            systemNavigationBarColor: Theme.of(context).scaffoldBackgroundColor,
-            systemNavigationBarIconBrightness:
-                dark ? Brightness.light : Brightness.dark,
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () {
+            final currentFocus = FocusManager.instance.primaryFocus;
+            if (currentFocus != null && !currentFocus.hasPrimaryFocus) {
+              currentFocus.unfocus();
+            } else {
+              currentFocus?.unfocus();
+            }
+          },
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value:
+                (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+                    .copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor:
+                  Theme.of(context).scaffoldBackgroundColor,
+              systemNavigationBarIconBrightness:
+                  dark ? Brightness.light : Brightness.dark,
+            ),
+            child: VideoPlayerHost(child: child ?? const SizedBox.shrink()),
           ),
-          child: VideoPlayerHost(child: child ?? const SizedBox.shrink()),
         );
       },
     );

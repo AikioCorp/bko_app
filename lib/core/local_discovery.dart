@@ -1,4 +1,5 @@
 import 'analytics/bko_posthog.dart';
+import 'network/bko_api.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
@@ -23,7 +24,91 @@ class LocalDiscovery extends ChangeNotifier {
   final Set<String> interests = {};
   final Set<String> hidden = {};
   final List<Map<String, dynamic>> recent = [];
+  final Set<String> _mergedKeys = {};
   Map<String, dynamic>? lastListened;
+
+  /// Thèmes effectifs pour la personnalisation invité :
+  /// combine les intérêts explicitement choisis et les thèmes issus des écoutes locales.
+  List<String> get effectiveTopics {
+    final result = <String>[];
+    final seen = <String>{};
+    void addToken(String raw) {
+      final token = normalize(raw);
+      if (token.isEmpty || hidden.contains('topic:$token')) return;
+      if (seen.add(token)) result.add(token);
+    }
+
+    for (final interest in interests) {
+      addToken(interest);
+    }
+    for (final entry in recent) {
+      for (final topic in topics(entry)) {
+        addToken(topic);
+      }
+      if (result.length >= 20) break;
+    }
+    return result.take(20).toList();
+  }
+
+  /// Identifiants d'épisodes récemment écoutés localement.
+  List<String> get recentEpisodeIds {
+    final seen = <String>{};
+    final ids = <String>[];
+    for (final entry in recent) {
+      final id = '${entry['id'] ?? ''}'.trim();
+      if (id.isNotEmpty && !id.startsWith('podcast:') && seen.add(id)) {
+        ids.add(id);
+        if (ids.length >= 100) break;
+      }
+    }
+    return ids;
+  }
+
+  /// Identifiants d'émissions écoutées ou consultées localement.
+  List<String> get recentPodcastIds {
+    final seen = <String>{};
+    final ids = <String>[];
+    for (final entry in recent) {
+      final podcast = entry['podcast'];
+      String? pid;
+      if (podcast is Map) {
+        final rawId = '${podcast['id'] ?? ''}'.trim();
+        if (rawId.isNotEmpty) pid = rawId;
+      }
+      if (pid == null) {
+        final raw = '${entry['id'] ?? ''}'.trim();
+        if (raw.startsWith('podcast:')) {
+          final stripped = raw.substring('podcast:'.length).trim();
+          if (stripped.isNotEmpty) pid = stripped;
+        }
+      }
+      if (pid != null && seen.add(pid)) {
+        ids.add(pid);
+        if (ids.length >= 20) break;
+      }
+    }
+    return ids;
+  }
+
+  /// Identifiants d'épisodes marqués « Pas intéressé » localement.
+  List<String> get hiddenEpisodeIds {
+    final seen = <String>{};
+    final ids = <String>[];
+    for (final token in hidden) {
+      if (token.startsWith('episode:')) {
+        final id = token.substring('episode:'.length).trim();
+        if (id.isNotEmpty && seen.add(id)) {
+          ids.add(id);
+          if (ids.length >= 100) break;
+        }
+      }
+    }
+    return ids;
+  }
+
+  /// Indique si l'invité dispose déjà de signaux locaux (thèmes, écoutes ou masquages).
+  bool get hasLocalSignals =>
+      interests.isNotEmpty || recent.isNotEmpty || hidden.isNotEmpty;
 
   @override
   void dispose() {
@@ -91,6 +176,8 @@ class LocalDiscovery extends ChangeNotifier {
         interests
             .addAll((data['interests'] as List? ?? []).whereType<String>());
         hidden.addAll((data['hidden'] as List? ?? []).whereType<String>());
+        _mergedKeys
+            .addAll((data['mergedKeys'] as List? ?? []).whereType<String>());
         recent.addAll((data['recent'] as List? ?? [])
             .whereType<Map>()
             .take(40)
@@ -112,6 +199,7 @@ class LocalDiscovery extends ChangeNotifier {
       'dismissed': dismissed,
       'interests': interests.toList(),
       'hidden': hidden.toList(),
+      'mergedKeys': _mergedKeys.toList(),
       'recent': recent,
       'lastListened': lastListened,
     });
@@ -188,6 +276,92 @@ class LocalDiscovery extends ChangeNotifier {
     hidden.addAll(shows(ep));
     hidden.addAll(topics(ep).map((t) => 'topic:$t'));
     await _save();
+  }
+
+  /// Annule un masquage local « Moins de contenus comme ça ».
+  Future<void> unhide(Map item) async {
+    await ready;
+    final ep = episode(item);
+    if (ep['id'] != null) {
+      hidden.remove('episode:${ep['id']}');
+    }
+    hidden.removeAll(shows(ep));
+    hidden.removeAll(topics(ep).map((t) => 'topic:$t'));
+    await _save();
+  }
+
+  /// Fusionne les signaux d'écoute et de masquage de l'invité vers le compte
+  /// nouvellement connecté (idempotent par utilisateur, sans écraser les préférences serveur).
+  Future<void> mergeToAccount({
+    required String token,
+    required String userId,
+  }) async {
+    await ready;
+    if (token.isEmpty || userId.isEmpty) return;
+
+    final pendingEpisodes = recentEpisodeIds
+        .where((id) => !_mergedKeys.contains('$userId:ep:$id'))
+        .take(25)
+        .toList();
+    final pendingHidden = hiddenEpisodeIds
+        .where((id) => !_mergedKeys.contains('$userId:hide:$id'))
+        .take(25)
+        .toList();
+
+    if (pendingEpisodes.isEmpty && pendingHidden.isEmpty) return;
+
+    var changed = false;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+
+    if (pendingEpisodes.isNotEmpty) {
+      try {
+        await BkoApi.post(
+          '/recommendations/events/listening',
+          {
+            'events': [
+              for (final epId in pendingEpisodes)
+                {
+                  'clientEventId': 'guest-merge-$userId-$epId',
+                  'sessionId': 'guest-merge-$userId',
+                  'episodeId': epId,
+                  'eventType': 'complete',
+                  'positionSeconds': 60,
+                  'deltaSeconds': 60,
+                  'occurredAtClient': nowIso,
+                  'playSource': 'guest_merge',
+                },
+            ],
+          },
+          token: token,
+        );
+        for (final epId in pendingEpisodes) {
+          _mergedKeys.add('$userId:ep:$epId');
+        }
+        changed = true;
+      } catch (_) {
+        // Ne jamais bloquer la connexion si la fusion réseau échoue.
+      }
+    }
+
+    for (final epId in pendingHidden) {
+      try {
+        await BkoApi.post(
+          '/recommendations/feedback',
+          {
+            'targetType': 'EPISODE',
+            'targetId': epId,
+            'action': 'NOT_INTERESTED',
+          },
+          token: token,
+        );
+        _mergedKeys.add('$userId:hide:$epId');
+        changed = true;
+      } catch (_) {}
+    }
+
+    if (changed) {
+      await _save();
+    }
   }
 
   int score(Map item) {

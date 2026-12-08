@@ -9,6 +9,7 @@ import '../../core/widgets/app_header_actions.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/bko_toast.dart';
+import '../../core/widgets/phone_number_formatter.dart';
 import '../auth/auth_controller.dart';
 import 'widgets/studio_ui.dart';
 
@@ -85,6 +86,7 @@ class _StudioTarifsScreenState extends ConsumerState<StudioTarifsScreen> {
     final auth = ref.read(authProvider);
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       isDismissible: true,
       enableDrag: true,
@@ -114,10 +116,9 @@ class _StudioTarifsScreenState extends ConsumerState<StudioTarifsScreen> {
 
   String _slotLabel(dynamic slot) =>
       const {
-        'MATIN': 'Matin (09h–12h)',
-        'APRES_MIDI': 'Après-midi (14h–17h)',
-        'SOIREE': 'Soirée (18h–21h)',
-        'JOURNEE': 'Journée complète',
+        'MATIN': 'Matin (09h–13h)',
+        'APRES_MIDI': 'Après-midi (14h–18h)',
+        'JOURNEE': 'Journée complète (09h–18h)',
       }['$slot'.toUpperCase()] ??
       '${slot ?? ''}';
 
@@ -469,35 +470,93 @@ class _MobileStudioBookingSheet extends StatefulWidget {
       _MobileStudioBookingSheetState();
 }
 
+class _StudioSpaceOption {
+  final String key;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final bool bookable;
+  final String? badge;
+
+  const _StudioSpaceOption({
+    required this.key,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    this.bookable = true,
+    this.badge,
+  });
+}
+
 class _MobileStudioBookingSheetState extends State<_MobileStudioBookingSheet> {
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
-  DateTime _selectedDate = DateTime.now().add(const Duration(days: 1));
+  late DateTime _selectedDate;
   String _timeSlot = 'MATIN';
   String _studioLocation = 'STUDIO_PRINCIPAL';
   List<String> _bookedSlots = [];
+  bool _loadingAvailability = false;
   bool _submitting = false;
+  String? _formError;
 
-  static const _slots = <({String key, String label, String hours})>[
-    (key: 'MATIN', label: 'Matin', hours: '09h – 12h'),
-    (key: 'APRES_MIDI', label: 'Après-midi', hours: '14h – 17h'),
-    (key: 'SOIREE', label: 'Soirée', hours: '18h – 21h'),
-    (key: 'JOURNEE', label: 'Journée', hours: '09h – 18h'),
+  static const _spaces = <_StudioSpaceOption>[
+    _StudioSpaceOption(
+      key: 'STUDIO_PRINCIPAL',
+      title: 'Studio Principal',
+      subtitle: 'Shure SM7B & caméras 4K',
+      icon: IconsaxPlusLinear.microphone_2,
+    ),
+    _StudioSpaceOption(
+      key: 'SALLE_CONFERENCE',
+      title: 'Salle de Conférence',
+      subtitle: 'Tables rondes & débats',
+      icon: IconsaxPlusLinear.people,
+    ),
+    _StudioSpaceOption(
+      key: 'SALLE_VIP',
+      title: 'Salle VIP',
+      subtitle: 'En cours d\'aménagement',
+      icon: IconsaxPlusLinear.crown_1,
+      bookable: false,
+      badge: 'Bientôt',
+    ),
+    _StudioSpaceOption(
+      key: 'EXTERIEUR',
+      title: 'Extérieur',
+      subtitle: 'Captation hors studio',
+      icon: IconsaxPlusLinear.location,
+    ),
   ];
+
+  static const _slots = <({String key, String label, String hours, int durationHours})>[
+    (key: 'MATIN', label: 'Matin', hours: '09h00 – 13h00', durationHours: 4),
+    (key: 'APRES_MIDI', label: 'Après-midi', hours: '14h00 – 18h00', durationHours: 4),
+    (key: 'JOURNEE', label: 'Journée', hours: '09h00 – 18h00', durationHours: 9),
+  ];
+
+  static DateTime _nextBusinessDay(DateTime from) {
+    var candidate = DateTime(from.year, from.month, from.day).add(const Duration(days: 1));
+    while (candidate.weekday == DateTime.saturday || candidate.weekday == DateTime.sunday) {
+      candidate = candidate.add(const Duration(days: 1));
+    }
+    return candidate;
+  }
+
+  DateTime get _firstBookableDate => _nextBusinessDay(DateTime.now());
 
   @override
   void initState() {
     super.initState();
+    _selectedDate = _firstBookableDate;
     final user = widget.user;
     if (user != null) {
       _nameCtrl.text = user['fullName']?.toString() ?? '';
       _emailCtrl.text = user['email']?.toString() ?? '';
-      final rawPhone = user['phone']?.toString() ?? '';
+      final rawPhone =
+          user['phoneNumber']?.toString() ?? user['phone']?.toString() ?? '';
       if (rawPhone.isNotEmpty) {
-        final digits = rawPhone.replaceAll(RegExp(r'\D'), '');
-        _phoneCtrl.text =
-            digits.length >= 8 ? digits.substring(digits.length - 8) : digits;
+        _phoneCtrl.text = PhoneNumberTextInputFormatter.formatMaliNumber(rawPhone);
       }
     }
     _checkAvailability();
@@ -519,12 +578,15 @@ class _MobileStudioBookingSheetState extends State<_MobileStudioBookingSheet> {
   }
 
   String get _formattedDate {
+    const days = ['Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.', 'Dim.'];
+    final dayLabel = days[(_selectedDate.weekday - 1).clamp(0, 6)];
     final d = _selectedDate.day.toString().padLeft(2, '0');
     final m = _selectedDate.month.toString().padLeft(2, '0');
-    return '$d/$m/${_selectedDate.year}';
+    return '$dayLabel $d/$m/${_selectedDate.year}';
   }
 
   Future<void> _checkAvailability() async {
+    if (mounted) setState(() => _loadingAvailability = true);
     try {
       final res = await BkoApi.get(
         '/studio/bookings/availability?date=$_isoDate&studioLocation=$_studioLocation',
@@ -536,7 +598,7 @@ class _MobileStudioBookingSheetState extends State<_MobileStudioBookingSheet> {
               (res['data'] is Map ? res['data']['bookedSlots'] : null))
           : null;
       final list = bookedRaw is List
-          ? bookedRaw.map((e) => e.toString()).toList()
+          ? bookedRaw.map((e) => e.toString().toUpperCase()).toList()
           : <String>[];
       setState(() {
         _bookedSlots = list;
@@ -545,24 +607,56 @@ class _MobileStudioBookingSheetState extends State<_MobileStudioBookingSheet> {
           if (firstFree.isNotEmpty) _timeSlot = firstFree.first.key;
         }
       });
-    } catch (_) {}
+    } catch (_) {
+      // Garde les créneaux sélectionnables si la vérification échoue ponctuellement
+    } finally {
+      if (mounted) setState(() => _loadingAvailability = false);
+    }
   }
 
   Future<void> _submit() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final name = _nameCtrl.text.trim();
     final email = _emailCtrl.text.trim();
-    final digits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
-    if (name.length < 2 || !email.contains('@') || digits.length < 8) {
+    final digits = PhoneNumberTextInputFormatter.extractMaliDigits(_phoneCtrl.text);
+
+    if (name.length < 2 || !email.contains('@') || digits.length != 8) {
       BkoHaptics.light();
+      setState(() {
+        _formError =
+            'Renseignez votre nom, une adresse e-mail valide et un numéro Mali à 8 chiffres.';
+      });
       BkoToast.showError(
         context,
         title: 'Champs requis',
-        message: 'Renseignez votre nom, e-mail et numéro à 8 chiffres.',
+        message: 'Nom, e-mail et numéro Mali (+223, 8 chiffres) obligatoires.',
       );
       return;
     }
 
+    if (_studioLocation == 'SALLE_VIP') {
+      BkoHaptics.light();
+      setState(() {
+        _formError =
+            'La Salle VIP est en cours d\'aménagement. Choisissez un autre espace.';
+      });
+      return;
+    }
+
+    if (_selectedDate.weekday == DateTime.saturday ||
+        _selectedDate.weekday == DateTime.sunday) {
+      BkoHaptics.light();
+      setState(() {
+        _formError =
+            'Le studio est ouvert du lundi au vendredi (09h00 – 18h00).';
+      });
+      return;
+    }
+
     if (_bookedSlots.contains(_timeSlot)) {
+      setState(() {
+        _formError = 'Ce créneau est complet. Choisissez un autre horaire.';
+      });
       BkoToast.showError(
         context,
         title: 'Créneau complet',
@@ -571,25 +665,33 @@ class _MobileStudioBookingSheetState extends State<_MobileStudioBookingSheet> {
       return;
     }
 
-    setState(() => _submitting = true);
+    final slotInfo = _slots.firstWhere(
+      (s) => s.key == _timeSlot,
+      orElse: () => _slots.first,
+    );
+
+    setState(() {
+      _submitting = true;
+      _formError = null;
+    });
+
     try {
-      final needType =
-          (widget.offer['name']?.toString().toLowerCase().contains('express') ??
-                  false)
-              ? 'VIDEO_PODCAST'
-              : 'AUDIO_PODCAST';
-      await BkoApi.post(
+      final offerName = widget.offer['name']?.toString().toLowerCase() ?? '';
+      final needType = (offerName.contains('express') || offerName.contains('vid'))
+          ? 'VIDEO_PODCAST'
+          : 'AUDIO_PODCAST';
+      final response = await BkoApi.post(
         '/studio/bookings',
         {
           'needType': needType,
-          'offerId': widget.offer['id'],
+          if (widget.offer['id'] != null) 'offerId': widget.offer['id'].toString(),
           'contactName': name,
           'email': email,
-          'phone': digits.substring(0, digits.length > 8 ? 8 : digits.length),
+          'phone': digits,
           'countryCode': '+223',
           'preferredDate': _isoDate,
           'timeSlot': _timeSlot,
-          'durationHours': 2,
+          'durationHours': slotInfo.durationHours,
           'studioLocation': _studioLocation,
           'estimatedPrice':
               '${widget.offer['price'] ?? ''} ${widget.offer['unit'] ?? 'FCFA'}',
@@ -597,21 +699,27 @@ class _MobileStudioBookingSheetState extends State<_MobileStudioBookingSheet> {
         token: widget.authToken,
       );
       if (!mounted) return;
+      final reference = response is Map ? response['reference']?.toString() : null;
       BkoHaptics.success();
       Navigator.of(context).pop();
       widget.onBooked();
       BkoToast.showSuccess(
         context,
-        title: 'Demande enregistrée',
-        message: 'Votre créneau studio a été transmis à l\'équipe !',
+        title: 'Réservation enregistrée',
+        message: reference != null && reference.isNotEmpty
+            ? 'Demande $reference transmise à l\'équipe studio !'
+            : 'Votre créneau studio a été transmis à l\'équipe !',
       );
     } catch (e) {
       if (!mounted) return;
       BkoHaptics.error();
-      final msg = e is ApiException ? e.message : e.toString();
+      final msg = e is ApiException
+          ? e.message
+          : 'Impossible d\'enregistrer votre réservation pour le moment.';
+      setState(() => _formError = msg);
       BkoToast.showError(
         context,
-        title: 'Créneau indisponible',
+        title: 'Réservation impossible',
         message: msg,
       );
     } finally {
@@ -628,253 +736,445 @@ class _MobileStudioBookingSheetState extends State<_MobileStudioBookingSheet> {
     final surfaceElevated = BkoTheme.getBgSurfaceElevated(context);
     final accent = BkoTheme.getAccent(context);
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const StudioSheetHandle(),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Réserver : ${widget.offer['name'] ?? 'Studio'}',
-                        style: BkoTheme.fontPoppins(
-                          color: textPrimary,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
+        child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const StudioSheetHandle(),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Réserver : ${widget.offer['name'] ?? 'Studio'}',
+                          style: BkoTheme.fontPoppins(
+                            color: textPrimary,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${widget.offer['price'] ?? ''} ${widget.offer['unit'] ?? 'FCFA'}',
-                        style: BkoTheme.fontPoppins(
-                          color: accent,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
+                        const SizedBox(height: 2),
+                        Text(
+                          '${widget.offer['price'] ?? ''} ${widget.offer['unit'] ?? 'FCFA'}',
+                          style: BkoTheme.fontPoppins(
+                            color: accent,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: Icon(
-                    IconsaxPlusLinear.close_circle,
-                    color: textSecondary,
-                    size: 22,
+                  IconButton(
+                    onPressed: () {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      Navigator.of(context).pop();
+                    },
+                    icon: Icon(
+                      IconsaxPlusLinear.close_circle,
+                      color: textSecondary,
+                      size: 22,
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-
-            const StudioSectionLabel('Date & espace'),
-            const SizedBox(height: 8),
-            BkoBounceable(
-              onTap: () async {
-                final picked = await showDatePicker(
-                  context: context,
-                  initialDate: _selectedDate,
-                  firstDate: DateTime.now(),
-                  lastDate: DateTime.now().add(const Duration(days: 120)),
-                );
-                if (picked != null) {
-                  BkoHaptics.select();
-                  setState(() => _selectedDate = picked);
-                  _checkAvailability();
-                }
-              },
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 decoration: BoxDecoration(
-                  color: surfaceElevated,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: border),
+                  color: accent.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: accent.withValues(alpha: 0.25)),
                 ),
                 child: Row(
                   children: [
-                    Icon(IconsaxPlusLinear.calendar, color: accent, size: 18),
-                    const SizedBox(width: 10),
+                    Icon(IconsaxPlusLinear.clock, size: 16, color: accent),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Date souhaitée : $_formattedDate',
+                        'Lun–Ven • 09h00 à 18h00 • Hors week-ends & min. J+1',
                         style: BkoTheme.fontPoppins(
-                          color: textPrimary,
-                          fontSize: 13.5,
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w600,
+                          color: textPrimary,
                         ),
                       ),
-                    ),
-                    Icon(
-                      IconsaxPlusLinear.arrow_down_1,
-                      size: 16,
-                      color: textSecondary,
                     ),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              initialValue: _studioLocation,
-              dropdownColor: surfaceElevated,
-              style: BkoTheme.fontPoppins(color: textPrimary, fontSize: 13.5),
-              decoration: StudioInputDecoration.build(
-                context,
-                labelText: 'Espace studio',
-              ),
-              items: const [
-                DropdownMenuItem(
-                  value: 'STUDIO_PRINCIPAL',
-                  child: Text('Studio Principal / Annexe'),
-                ),
-                DropdownMenuItem(
-                  value: 'SALLE_CONFERENCE',
-                  child: Text('Salle de Conférence'),
-                ),
-                DropdownMenuItem(
-                  value: 'SALLE_VIP',
-                  child: Text('Salle VIP'),
-                ),
-                DropdownMenuItem(
-                  value: 'EXTERIEUR',
-                  child: Text('Extérieur (Bamako)'),
+              if (_formError != null) ...[
+                const SizedBox(height: 12),
+                StudioAlertBanner(
+                  message: _formError!,
+                  tone: StudioBadgeTone.error,
                 ),
               ],
-              onChanged: (v) {
-                if (v != null) {
-                  setState(() => _studioLocation = v);
-                  _checkAvailability();
-                }
-              },
-            ),
-            const SizedBox(height: 16),
+              const SizedBox(height: 16),
 
-            const StudioSectionLabel('Créneau horaire'),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _slots.map((slot) {
-                final booked = _bookedSlots.contains(slot.key);
-                final selected = _timeSlot == slot.key && !booked;
-                return BkoBounceable(
-                  onTap: booked
-                      ? null
-                      : () {
-                          BkoHaptics.select();
-                          setState(() => _timeSlot = slot.key);
-                        },
-                  child: Opacity(
-                    opacity: booked ? 0.45 : 1.0,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? BkoTheme.goldAccent.withValues(alpha: 0.14)
-                            : surfaceElevated,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: selected ? accent : border,
-                          width: selected ? 1.5 : 1,
+              const StudioSectionLabel('Date souhaitée'),
+              const SizedBox(height: 8),
+              BkoBounceable(
+                onTap: () async {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  final firstDate = _firstBookableDate;
+                  final initialDate = _selectedDate.isBefore(firstDate)
+                      ? firstDate
+                      : _selectedDate;
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: initialDate,
+                    firstDate: firstDate,
+                    lastDate: DateTime.now().add(const Duration(days: 120)),
+                    selectableDayPredicate: (day) =>
+                        day.weekday >= DateTime.monday &&
+                        day.weekday <= DateTime.friday,
+                  );
+                  if (picked != null) {
+                    BkoHaptics.select();
+                    setState(() {
+                      _selectedDate = picked;
+                      _formError = null;
+                    });
+                    _checkAvailability();
+                  }
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: surfaceElevated,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: border),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(IconsaxPlusLinear.calendar, color: accent, size: 18),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _formattedDate,
+                          style: BkoTheme.fontPoppins(
+                            color: textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            booked ? '${slot.label} (Complet)' : slot.label,
-                            style: BkoTheme.fontPoppins(
-                              fontSize: 12.5,
-                              fontWeight:
-                                  selected ? FontWeight.w700 : FontWeight.w600,
-                              color: selected ? accent : textPrimary,
-                            ),
+                      Text(
+                        'Modifier',
+                        style: BkoTheme.fontPoppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: accent,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        IconsaxPlusLinear.arrow_down_1,
+                        size: 16,
+                        color: accent,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              const StudioSectionLabel('Espace studio'),
+              const SizedBox(height: 8),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _spaces.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 1.55,
+                ),
+                itemBuilder: (ctx, index) {
+                  final space = _spaces[index];
+                  final selected =
+                      space.bookable && _studioLocation == space.key;
+                  return BkoBounceable(
+                    onTap: () {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      if (!space.bookable) {
+                        BkoHaptics.light();
+                        BkoToast.showInfo(
+                          context,
+                          title: 'Salle VIP bientôt disponible',
+                          message:
+                              'La Salle VIP est en cours d\'aménagement. Choisissez un autre espace.',
+                        );
+                        return;
+                      }
+                      BkoHaptics.select();
+                      setState(() {
+                        _studioLocation = space.key;
+                        _formError = null;
+                      });
+                      _checkAvailability();
+                    },
+                    child: Opacity(
+                      opacity: space.bookable ? 1.0 : 0.55,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? accent.withValues(alpha: 0.14)
+                              : surfaceElevated,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: selected ? accent : border,
+                            width: selected ? 1.5 : 1,
                           ),
-                          Text(
-                            slot.hours,
-                            style: BkoTheme.fontPoppins(
-                              fontSize: 11,
-                              color: textSecondary,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Icon(
+                                  space.bookable
+                                      ? space.icon
+                                      : IconsaxPlusLinear.lock_1,
+                                  size: 18,
+                                  color: selected
+                                      ? accent
+                                      : (space.bookable
+                                          ? textSecondary
+                                          : textSecondary.withValues(alpha: 0.7)),
+                                ),
+                                if (space.badge != null)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: accent.withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      space.badge!,
+                                      style: BkoTheme.fontPoppins(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: accent,
+                                      ),
+                                    ),
+                                  )
+                                else if (selected)
+                                  Icon(
+                                    IconsaxPlusBold.tick_circle,
+                                    size: 16,
+                                    color: accent,
+                                  ),
+                              ],
                             ),
-                          ),
-                        ],
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  space.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: BkoTheme.fontPoppins(
+                                    fontSize: 12.5,
+                                    fontWeight: selected
+                                        ? FontWeight.w800
+                                        : FontWeight.w700,
+                                    color: selected ? accent : textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  space.subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: BkoTheme.fontPoppins(
+                                    fontSize: 10.5,
+                                    color: textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 16),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
 
-            const StudioSectionLabel('Vos coordonnées'),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _nameCtrl,
-              style: BkoTheme.fontPoppins(color: textPrimary, fontSize: 14),
-              decoration: StudioInputDecoration.build(
-                context,
-                labelText: 'Votre nom *',
-                prefixIcon: Icon(
-                  IconsaxPlusLinear.user,
-                  size: 18,
-                  color: textSecondary,
+              Row(
+                children: [
+                  const StudioSectionLabel('Créneau horaire'),
+                  if (_loadingAvailability) ...[
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator.adaptive(
+                        strokeWidth: 1.8,
+                        valueColor: AlwaysStoppedAnimation(accent),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _slots.map((slot) {
+                  final booked = _bookedSlots.contains(slot.key);
+                  final selected = _timeSlot == slot.key && !booked;
+                  return BkoBounceable(
+                    onTap: booked
+                        ? null
+                        : () {
+                            FocusManager.instance.primaryFocus?.unfocus();
+                            BkoHaptics.select();
+                            setState(() {
+                              _timeSlot = slot.key;
+                              _formError = null;
+                            });
+                          },
+                    child: Opacity(
+                      opacity: booked ? 0.45 : 1.0,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? accent.withValues(alpha: 0.14)
+                              : surfaceElevated,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: selected ? accent : border,
+                            width: selected ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              booked ? '${slot.label} (Complet)' : slot.label,
+                              style: BkoTheme.fontPoppins(
+                                fontSize: 12.5,
+                                fontWeight:
+                                    selected ? FontWeight.w700 : FontWeight.w600,
+                                color: selected ? accent : textPrimary,
+                              ),
+                            ),
+                            Text(
+                              slot.hours,
+                              style: BkoTheme.fontPoppins(
+                                fontSize: 11,
+                                color: textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+
+              const StudioSectionLabel('Vos coordonnées'),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _nameCtrl,
+                textInputAction: TextInputAction.next,
+                onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+                style: BkoTheme.fontPoppins(color: textPrimary, fontSize: 14),
+                decoration: StudioInputDecoration.build(
+                  context,
+                  labelText: 'Votre nom *',
+                  prefixIcon: Icon(
+                    IconsaxPlusLinear.user,
+                    size: 18,
+                    color: textSecondary,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _emailCtrl,
-              keyboardType: TextInputType.emailAddress,
-              style: BkoTheme.fontPoppins(color: textPrimary, fontSize: 14),
-              decoration: StudioInputDecoration.build(
-                context,
-                labelText: 'E-mail *',
-                prefixIcon: Icon(
-                  IconsaxPlusLinear.sms,
-                  size: 18,
-                  color: textSecondary,
+              const SizedBox(height: 10),
+              TextField(
+                controller: _emailCtrl,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+                style: BkoTheme.fontPoppins(color: textPrimary, fontSize: 14),
+                decoration: StudioInputDecoration.build(
+                  context,
+                  labelText: 'E-mail *',
+                  prefixIcon: Icon(
+                    IconsaxPlusLinear.sms,
+                    size: 18,
+                    color: textSecondary,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _phoneCtrl,
-              keyboardType: TextInputType.phone,
-              maxLength: 11,
-              style: BkoTheme.fontPoppins(color: textPrimary, fontSize: 14),
-              decoration: StudioInputDecoration.build(
-                context,
-                labelText: 'Téléphone (+223, 8 chiffres) *',
-                hintText: '66 00 00 00',
-                hideCounter: true,
-                prefixIcon: Icon(
-                  IconsaxPlusLinear.call,
-                  size: 18,
-                  color: textSecondary,
+              const SizedBox(height: 10),
+              TextField(
+                controller: _phoneCtrl,
+                keyboardType: TextInputType.phone,
+                textInputAction: TextInputAction.done,
+                onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+                onSubmitted: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+                inputFormatters: const [
+                  PhoneNumberTextInputFormatter('ML'),
+                ],
+                style: BkoTheme.fontPoppins(color: textPrimary, fontSize: 14),
+                decoration: StudioInputDecoration.build(
+                  context,
+                  labelText: 'Téléphone (+223, 8 chiffres) *',
+                  hintText: '70 00 00 90',
+                  prefixIcon: Icon(
+                    IconsaxPlusLinear.call,
+                    size: 18,
+                    color: textSecondary,
+                  ),
+                ).copyWith(
+                  prefixText: '+223 ',
+                  prefixStyle: BkoTheme.fontPoppins(
+                    color: textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 18),
-            StudioPrimaryButton(
-              label: _submitting ? 'Envoi…' : 'Confirmer la demande',
-              icon: IconsaxPlusLinear.tick_circle,
-              loading: _submitting,
-              onTap: _submitting ? null : _submit,
-            ),
-          ],
+              const SizedBox(height: 18),
+              StudioPrimaryButton(
+                label: _submitting ? 'Envoi…' : 'Confirmer la demande',
+                icon: IconsaxPlusLinear.tick_circle,
+                loading: _submitting,
+                onTap: _submitting ? null : _submit,
+              ),
+            ],
+          ),
         ),
       ),
     );

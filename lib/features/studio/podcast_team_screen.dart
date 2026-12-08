@@ -75,9 +75,12 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
               : [])) as List;
 
       // Détecter le rôle de l'utilisateur connecté sur cette émission
-      final myId = auth.user?['id'];
+      final myId = auth.user?['id']?.toString();
       final myMember = membersList.firstWhere(
-        (m) => m is Map && (m['userId'] == myId || m['user']?['id'] == myId),
+        (m) =>
+            m is Map &&
+            (m['userId']?.toString() == myId ||
+                m['user']?['id']?.toString() == myId),
         orElse: () => null,
       );
 
@@ -106,6 +109,8 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
     }
   }
 
+  bool get _isOwner => _currentUserRole == 'OWNER';
+
   bool get _canManageTeam =>
       _currentUserRole == 'OWNER' ||
       _currentUserRole == 'ADMIN' ||
@@ -114,11 +119,13 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
   void _showAddMemberModal() {
     showModalBottomSheet(
       context: context,
+      useRootNavigator: true,
+      useSafeArea: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => _AddDirectMemberSheet(
         podcastId: widget.podcastId,
-        canAssignOwner: _currentUserRole == 'OWNER',
+        canAssignOwner: _isOwner,
         onAdded: () {
           _loadAll();
         },
@@ -129,12 +136,43 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
   void _showInviteModal() {
     showModalBottomSheet(
       context: context,
+      useRootNavigator: true,
+      useSafeArea: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => _InviteExternalMemberSheet(
         podcastId: widget.podcastId,
+        canAssignOwner: _isOwner,
         onInvited: () {
           _loadAll();
+        },
+      ),
+    );
+  }
+
+  void _showTransferOwnershipModal({Map<String, dynamic>? preselectedMember}) {
+    final myId = ref.read(authProvider).user?['id']?.toString();
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _TransferOwnershipSheet(
+        podcastId: widget.podcastId,
+        currentUserId: myId,
+        members: _members
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList(),
+        preselectedMember: preselectedMember,
+        onTransferred: (leftTeam) {
+          if (!mounted) return;
+          if (leftTeam) {
+            Navigator.of(context).pop();
+          } else {
+            _loadAll();
+          }
         },
       ),
     );
@@ -512,34 +550,76 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
                           if (_canManageTeam)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 16),
-                              child: BkoBounceable(
-                                onTap: _showAddMemberModal,
-                                child: Container(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 14),
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: BkoTheme.goldAccent,
-                                    borderRadius: BorderRadius.circular(14),
+                              child: Column(
+                                children: [
+                                  BkoBounceable(
+                                    onTap: _showAddMemberModal,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 14),
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: BkoTheme.goldAccent,
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          const Icon(IconsaxPlusLinear.user_add,
+                                              size: 18,
+                                              color: BkoTheme.darkBgObsidian),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            'AJOUTER DIRECTEMENT UN MEMBRE',
+                                            style: BkoTheme.fontLato(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w900,
+                                              color: BkoTheme.darkBgObsidian,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      const Icon(IconsaxPlusLinear.user_add,
-                                          size: 18,
-                                          color: BkoTheme.darkBgObsidian),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        'AJOUTER DIRECTEMENT UN MEMBRE',
-                                        style: BkoTheme.fontLato(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w900,
-                                          color: BkoTheme.darkBgObsidian,
+                                  if (_isOwner) ...[
+                                    const SizedBox(height: 10),
+                                    BkoBounceable(
+                                      onTap: () =>
+                                          _showTransferOwnershipModal(),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 12),
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: bgElevated,
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: accent.withValues(alpha: 0.45),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(IconsaxPlusLinear.crown_1,
+                                                size: 18, color: accent),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              'TRANSFÉRER LA PROPRIÉTÉ',
+                                              style: BkoTheme.fontLato(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w900,
+                                                color: accent,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
                           if (_members.isEmpty)
@@ -564,9 +644,11 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
                             final fullName = user['fullName'] ?? 'Utilisateur';
                             final email = user['email'] ?? '';
                             final role = '${member['role']}'.toUpperCase();
-                            final myId = ref.read(authProvider).user?['id'];
+                            final myId =
+                                ref.read(authProvider).user?['id']?.toString();
                             final isSelf =
-                                (member['userId'] ?? user['id']) == myId;
+                                (member['userId'] ?? user['id'])?.toString() ==
+                                    myId;
 
                             return Container(
                               margin: const EdgeInsets.only(bottom: 10),
@@ -677,6 +759,10 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
                                       onSelected: (action) {
                                         if (action == 'role') {
                                           _changeRole(member);
+                                        } else if (action == 'transfer') {
+                                          _showTransferOwnershipModal(
+                                            preselectedMember: member,
+                                          );
                                         } else if (action == 'remove') {
                                           _removeMember(member);
                                         }
@@ -693,6 +779,22 @@ class _PodcastTeamScreenState extends ConsumerState<PodcastTeamScreen>
                                             ],
                                           ),
                                         ),
+                                        if (_isOwner)
+                                          PopupMenuItem(
+                                            value: 'transfer',
+                                            child: Row(
+                                              children: [
+                                                Icon(IconsaxPlusLinear.crown_1,
+                                                    size: 16, color: accent),
+                                                const SizedBox(width: 8),
+                                                Text(
+                                                  'Transférer la propriété',
+                                                  style:
+                                                      TextStyle(color: accent),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
                                         PopupMenuItem(
                                           value: 'remove',
                                           child: Row(
@@ -1004,6 +1106,7 @@ class _AddDirectMemberSheetState extends ConsumerState<_AddDirectMemberSheet> {
       padding: EdgeInsets.fromLTRB(
           20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
       child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1063,6 +1166,11 @@ class _AddDirectMemberSheetState extends ConsumerState<_AddDirectMemberSheet> {
             TextField(
               controller: _searchController,
               onChanged: _onSearchChanged,
+              textInputAction: TextInputAction.search,
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
+              onSubmitted: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
               decoration: InputDecoration(
                 hintText: 'Nom ou adresse e-mail…',
                 hintStyle: TextStyle(color: textSec, fontSize: 13),
@@ -1256,10 +1364,12 @@ class _AddDirectMemberSheetState extends ConsumerState<_AddDirectMemberSheet> {
 /// Feuille modale pour inviter par e-mail un compte qui n'existe pas encore
 class _InviteExternalMemberSheet extends ConsumerStatefulWidget {
   final String podcastId;
+  final bool canAssignOwner;
   final VoidCallback onInvited;
 
   const _InviteExternalMemberSheet({
     required this.podcastId,
+    required this.canAssignOwner,
     required this.onInvited,
   });
 
@@ -1348,6 +1458,7 @@ class _InviteExternalMemberSheetState
       padding: EdgeInsets.fromLTRB(
           20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
       child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1405,6 +1516,11 @@ class _InviteExternalMemberSheetState
             TextField(
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.done,
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
+              onSubmitted: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
               decoration: InputDecoration(
                 hintText: 'exemple@domaine.com',
                 hintStyle: TextStyle(color: textSec, fontSize: 13),
@@ -1427,35 +1543,15 @@ class _InviteExternalMemberSheetState
                   color: textSec),
             ),
             const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              initialValue: _selectedRole,
-              dropdownColor: bgElevated,
-              decoration: InputDecoration(
-                filled: true,
-                fillColor: BkoTheme.getBgSurface(context),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: borderSub),
-                ),
-              ),
-              items: const [
-                DropdownMenuItem(
-                  value: 'EDITOR',
-                  child: Text('Éditeur (Création et édition des épisodes)'),
-                ),
-                DropdownMenuItem(
-                  value: 'ADMIN',
-                  child: Text('Administrateur (Gestion complète de l\'émission)'),
-                ),
-                DropdownMenuItem(
-                  value: 'ANALYST',
-                  child: Text('Analyste (Lecture seule des statistiques)'),
-                ),
-              ],
-              onChanged: (val) {
-                if (val != null) setState(() => _selectedRole = val);
-              },
-            ),
+            _inviteRoleChip('EDITOR', 'Éditeur',
+                'Création et édition des épisodes'),
+            _inviteRoleChip('ADMIN', 'Administrateur',
+                'Gestion complète de l\'émission'),
+            _inviteRoleChip('ANALYST', 'Analyste',
+                'Lecture seule des statistiques'),
+            if (widget.canAssignOwner)
+              _inviteRoleChip('OWNER', 'Propriétaire',
+                  'Contrôle total de l\'émission et de l\'équipe'),
             const SizedBox(height: 24),
             SizedBox(
               width: double.infinity,
@@ -1476,6 +1572,590 @@ class _InviteExternalMemberSheetState
                         style: TextStyle(
                             fontSize: 13, fontWeight: FontWeight.w900),
                       ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _inviteRoleChip(String role, String label, String desc) {
+    final textPri = BkoTheme.getTextPrimary(context);
+    final textSec = BkoTheme.getTextSecondary(context);
+    final accent = BkoTheme.getAccent(context);
+    final isSelected = _selectedRole == role;
+
+    return BkoBounceable(
+      onTap: () {
+        BkoHaptics.select();
+        setState(() => _selectedRole = role);
+      },
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? accent.withValues(alpha: 0.12)
+              : BkoTheme.getBgSurface(context),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? accent : BkoTheme.getBorderSubtle(context),
+            width: isSelected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              isSelected
+                  ? IconsaxPlusBold.tick_circle
+                  : IconsaxPlusLinear.record,
+              size: 18,
+              color: isSelected ? accent : textSec,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: BkoTheme.fontPoppins(
+                      fontSize: 13.5,
+                      fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w600,
+                      color: textPri,
+                    ),
+                  ),
+                  Text(
+                    desc,
+                    style: BkoTheme.fontPoppins(fontSize: 11.5, color: textSec),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Feuille modale pour transférer la propriété d'une émission à un autre utilisateur.
+class _TransferOwnershipSheet extends ConsumerStatefulWidget {
+  final String podcastId;
+  final String? currentUserId;
+  final List<Map<String, dynamic>> members;
+  final Map<String, dynamic>? preselectedMember;
+  final ValueChanged<bool> onTransferred;
+
+  const _TransferOwnershipSheet({
+    required this.podcastId,
+    required this.currentUserId,
+    required this.members,
+    this.preselectedMember,
+    required this.onTransferred,
+  });
+
+  @override
+  ConsumerState<_TransferOwnershipSheet> createState() =>
+      _TransferOwnershipSheetState();
+}
+
+class _TransferOwnershipSheetState
+    extends ConsumerState<_TransferOwnershipSheet> {
+  final _searchCtrl = TextEditingController();
+  Timer? _debounce;
+  bool _searching = false;
+  List<Map<String, dynamic>> _searchResults = [];
+  Map<String, dynamic>? _targetUser;
+  String _previousOwnerRole = 'ADMIN';
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final pre = widget.preselectedMember;
+    if (pre != null) {
+      final user = pre['user'] is Map
+          ? Map<String, dynamic>.from(pre['user'] as Map)
+          : <String, dynamic>{};
+      final id = (pre['userId'] ?? user['id'])?.toString();
+      if (id != null && id.isNotEmpty) {
+        _targetUser = {
+          'id': id,
+          'fullName': user['fullName'] ?? 'Utilisateur',
+          'email': user['email'] ?? '',
+        };
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String query) {
+    _debounce?.cancel();
+    if (query.trim().length < 2) {
+      setState(() {
+        _searchResults = [];
+        _searching = false;
+      });
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 300), () => _search(query));
+  }
+
+  Future<void> _search(String query) async {
+    final auth = ref.read(authProvider);
+    if (auth.token == null) return;
+    setState(() => _searching = true);
+    try {
+      final res = await BkoApi.get(
+        '/creator/users/search?q=${Uri.encodeComponent(query.trim())}',
+        token: auth.token,
+      );
+      if (!mounted) return;
+      final raw = res is List
+          ? res
+          : (res is Map && res['data'] is List ? res['data'] as List : const []);
+      final list = raw
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((u) => u['id']?.toString() != widget.currentUserId)
+          .toList();
+      setState(() {
+        _searchResults = list;
+        _searching = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  Future<void> _submit() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final targetId = _targetUser?['id']?.toString();
+    if (targetId == null || targetId.isEmpty) {
+      setState(() => _error = 'Sélectionnez le nouveau propriétaire.');
+      return;
+    }
+
+    final auth = ref.read(authProvider);
+    if (auth.token == null) return;
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+
+    try {
+      await BkoApi.post(
+        '/creator/podcasts/${widget.podcastId}/transfer-ownership',
+        {
+          'newOwnerUserId': targetId,
+          'previousOwnerRole': _previousOwnerRole,
+        },
+        token: auth.token,
+      );
+      if (!mounted) return;
+      BkoHaptics.success();
+      final targetName = _targetUser?['fullName']?.toString() ?? 'Ce membre';
+      Navigator.of(context).pop();
+      BkoToast.showSuccess(
+        context,
+        title: 'Propriété transférée',
+        message: '$targetName est désormais propriétaire de l\'émission.',
+      );
+      widget.onTransferred(_previousOwnerRole == 'REMOVE');
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = 'Impossible de transférer la propriété pour le moment.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textPri = BkoTheme.getTextPrimary(context);
+    final textSec = BkoTheme.getTextSecondary(context);
+    final bgElevated = BkoTheme.getBgSurfaceElevated(context);
+    final bgSurf = BkoTheme.getBgSurface(context);
+    final borderSub = BkoTheme.getBorderSubtle(context);
+    final accent = BkoTheme.getAccent(context);
+
+    final eligibleMembers = widget.members.where((m) {
+      final uid = (m['userId'] ?? (m['user'] as Map?)?['id'])?.toString();
+      return uid != null && uid != widget.currentUserId;
+    }).toList();
+
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+      child: Container(
+        decoration: BoxDecoration(
+          color: bgElevated,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          12,
+          20,
+          MediaQuery.of(context).viewInsets.bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const StudioSheetHandle(),
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Center(
+                      child: Icon(
+                        IconsaxPlusLinear.crown_1,
+                        color: accent,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Transférer la propriété',
+                          style: BkoTheme.fontPoppins(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: textPri,
+                          ),
+                        ),
+                        Text(
+                          'Désignez le nouveau propriétaire principal.',
+                          style: BkoTheme.fontPoppins(
+                            fontSize: 12,
+                            color: textSec,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(
+                      IconsaxPlusLinear.close_circle,
+                      color: textSec,
+                      size: 22,
+                    ),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (_error != null) ...[
+                StudioAlertBanner(
+                  message: _error!,
+                  tone: StudioBadgeTone.error,
+                ),
+                const SizedBox(height: 12),
+              ],
+              const StudioSectionLabel('1. Nouveau propriétaire'),
+              const SizedBox(height: 8),
+              if (eligibleMembers.isNotEmpty) ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: eligibleMembers.map((m) {
+                    final user = m['user'] is Map
+                        ? Map<String, dynamic>.from(m['user'] as Map)
+                        : <String, dynamic>{};
+                    final uid = (m['userId'] ?? user['id'])?.toString() ?? '';
+                    final name = user['fullName']?.toString() ?? 'Membre';
+                    final selected = _targetUser?['id']?.toString() == uid;
+                    return BkoBounceable(
+                      onTap: () {
+                        BkoHaptics.select();
+                        setState(() {
+                          _targetUser = {
+                            'id': uid,
+                            'fullName': name,
+                            'email': user['email']?.toString() ?? '',
+                          };
+                          _searchResults = [];
+                          _error = null;
+                        });
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? accent.withValues(alpha: 0.15)
+                              : bgSurf,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: selected ? accent : borderSub,
+                            width: selected ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              selected
+                                  ? IconsaxPlusBold.tick_circle
+                                  : IconsaxPlusLinear.user,
+                              size: 15,
+                              color: selected ? accent : textSec,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              name,
+                              style: BkoTheme.fontPoppins(
+                                fontSize: 12.5,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: selected ? accent : textPri,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 10),
+              ],
+              TextField(
+                controller: _searchCtrl,
+                onChanged: _onSearchChanged,
+                textInputAction: TextInputAction.search,
+                onTapOutside: (_) =>
+                    FocusManager.instance.primaryFocus?.unfocus(),
+                onSubmitted: (_) =>
+                    FocusManager.instance.primaryFocus?.unfocus(),
+                style: BkoTheme.fontPoppins(fontSize: 13.5, color: textPri),
+                decoration: StudioInputDecoration.build(
+                  context,
+                  labelText: 'Ou rechercher un autre compte',
+                  hintText: 'Nom ou e-mail…',
+                  prefixIcon: Icon(
+                    IconsaxPlusLinear.search_normal,
+                    size: 18,
+                    color: textSec,
+                  ),
+                  suffixIcon: _searching
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: CircularProgressIndicator.adaptive(
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : null,
+                ),
+              ),
+              if (_searchResults.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  constraints: const BoxConstraints(maxHeight: 160),
+                  decoration: BoxDecoration(
+                    color: bgSurf,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: borderSub),
+                  ),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _searchResults.length,
+                    separatorBuilder: (_, __) =>
+                        Divider(height: 1, color: borderSub),
+                    itemBuilder: (ctx, i) {
+                      final u = _searchResults[i];
+                      final isChosen =
+                          _targetUser?['id']?.toString() == u['id']?.toString();
+                      return ListTile(
+                        dense: true,
+                        title: Text(
+                          '${u['fullName'] ?? u['email']}',
+                          style: BkoTheme.fontPoppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: isChosen ? accent : textPri,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${u['email'] ?? ''}',
+                          style: BkoTheme.fontPoppins(
+                            fontSize: 11.5,
+                            color: textSec,
+                          ),
+                        ),
+                        trailing: isChosen
+                            ? Icon(IconsaxPlusBold.tick_circle,
+                                color: accent, size: 18)
+                            : null,
+                        onTap: () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          setState(() {
+                            _targetUser = u;
+                            _searchResults = [];
+                            _searchCtrl.text =
+                                '${u['fullName']} (${u['email']})';
+                            _error = null;
+                          });
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+              if (_targetUser != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: accent.withValues(alpha: 0.35)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(IconsaxPlusBold.crown_1, size: 16, color: accent),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Nouveau propriétaire : ${_targetUser!['fullName']}',
+                          style: BkoTheme.fontPoppins(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: textPri,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              const StudioSectionLabel('2. Votre rôle après le transfert'),
+              const SizedBox(height: 8),
+              _prevRoleOption(
+                'ADMIN',
+                'Rester Administrateur',
+                'Vous gardez l\'accès complet sauf la propriété.',
+              ),
+              _prevRoleOption(
+                'EDITOR',
+                'Devenir Éditeur',
+                'Vous pourrez gérer les épisodes et médias.',
+              ),
+              _prevRoleOption(
+                'ANALYST',
+                'Devenir Analyste',
+                'Consultation des statistiques uniquement.',
+              ),
+              _prevRoleOption(
+                'REMOVE',
+                'Quitter l\'équipe',
+                'Vous ne ferez plus partie de cette émission.',
+              ),
+              const SizedBox(height: 18),
+              StudioPrimaryButton(
+                label: _submitting
+                    ? 'Transfert en cours…'
+                    : 'Confirmer le transfert',
+                icon: IconsaxPlusLinear.crown_1,
+                loading: _submitting,
+                onTap: _submitting ? null : _submit,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _prevRoleOption(String value, String title, String subtitle) {
+    final textPri = BkoTheme.getTextPrimary(context);
+    final textSec = BkoTheme.getTextSecondary(context);
+    final accent = BkoTheme.getAccent(context);
+    final borderSub = BkoTheme.getBorderSubtle(context);
+    final selected = _previousOwnerRole == value;
+
+    return BkoBounceable(
+      onTap: () {
+        BkoHaptics.select();
+        setState(() => _previousOwnerRole = value);
+      },
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected
+              ? accent.withValues(alpha: 0.12)
+              : BkoTheme.getBgSurface(context),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? accent : borderSub,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              selected
+                  ? IconsaxPlusBold.tick_circle
+                  : IconsaxPlusLinear.record,
+              size: 18,
+              color: selected ? accent : textSec,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: BkoTheme.fontPoppins(
+                      fontSize: 13,
+                      fontWeight:
+                          selected ? FontWeight.w700 : FontWeight.w600,
+                      color: textPri,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: BkoTheme.fontPoppins(fontSize: 11.5, color: textSec),
+                  ),
+                ],
               ),
             ),
           ],

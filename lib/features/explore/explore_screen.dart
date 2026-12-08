@@ -51,6 +51,8 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   String? _selectedLang; // language code ('bm', 'fr', etc.)
   late String _selectedDuration; // 'ALL', 'SHORT', 'MEDIUM', 'LONG'
   late String _sortOrder; // 'recent', 'oldest', 'popular'
+  bool _videoOnly = false;
+  bool _browseExplicitlyExited = false;
   String _query = '';
 
   bool _isLoading = true;
@@ -75,10 +77,20 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     _selectedLang = widget.initialLang;
     _selectedDuration = widget.initialDuration ?? 'ALL';
     _sortOrder = widget.initialSort ?? 'recent';
+    _browseExplicitlyExited = widget.initialView != null ||
+        (widget.initialQuery != null && widget.initialQuery!.isNotEmpty) ||
+        (widget.initialCategory != null && widget.initialCategory!.isNotEmpty) ||
+        (widget.initialLang != null && widget.initialLang!.isNotEmpty) ||
+        (widget.initialDuration != null && widget.initialDuration != 'ALL') ||
+        (widget.initialSort != null && widget.initialSort != 'recent');
 
     _scrollController.addListener(_onScroll);
     _fetchTaxonomies();
-    _fetchCatalog(reset: true);
+    if (_browseExplicitlyExited) {
+      _fetchCatalog(reset: true);
+    } else {
+      _isLoading = false;
+    }
   }
 
   @override
@@ -98,8 +110,17 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         _selectedLang = widget.initialLang;
         _selectedDuration = widget.initialDuration ?? 'ALL';
         _sortOrder = widget.initialSort ?? 'recent';
+        _videoOnly = false;
+        _browseExplicitlyExited = widget.initialView != null ||
+            _query.isNotEmpty ||
+            (_selectedCategory != null && _selectedCategory!.isNotEmpty) ||
+            (_selectedLang != null && _selectedLang!.isNotEmpty) ||
+            _selectedDuration != 'ALL' ||
+            _sortOrder != 'recent';
       });
-      _fetchCatalog(reset: true);
+      if (_browseExplicitlyExited) {
+        _fetchCatalog(reset: true);
+      }
     }
   }
 
@@ -135,15 +156,30 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   }
 
   void _onSearchChanged(String value) {
+    setState(() {});
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 350), () {
       if (!mounted) return;
+      final trimmed = value.trim();
       setState(() {
-        _query = value.trim();
+        _query = trimmed;
+        if (trimmed.isNotEmpty) {
+          _browseExplicitlyExited = true;
+        }
       });
-      _fetchCatalog(reset: true);
+      if (trimmed.isNotEmpty || _hasActiveFilters || _browseExplicitlyExited) {
+        _fetchCatalog(reset: true);
+      }
     });
   }
+
+  bool get _hasActiveFilters =>
+      (_selectedCategory != null && _selectedCategory!.isNotEmpty) ||
+      (_selectedLang != null && _selectedLang!.isNotEmpty) ||
+      _selectedDuration != 'ALL' ||
+      _sortOrder != 'recent' ||
+      _videoOnly ||
+      _query.isNotEmpty;
 
   Future<void> _fetchCatalog({bool reset = false}) async {
     if (reset) {
@@ -175,6 +211,9 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         if (_selectedDuration != 'ALL') {
           queryParams['duration'] = _selectedDuration;
         }
+        if (_videoOnly) {
+          queryParams['hasVideo'] = 'true';
+        }
 
         final queryString = Uri(queryParameters: queryParams).query;
         final res = await BkoApi.get('/episodes/catalog?$queryString');
@@ -194,6 +233,14 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         } else if (res is List) {
           newItems = res;
           more = newItems.length >= 20;
+        }
+        if (_videoOnly) {
+          newItems = newItems
+              .where((item) =>
+                  item is Map &&
+                  BkoApi.extractVideoUrl(Map<String, dynamic>.from(item)) !=
+                      null)
+              .toList();
         }
 
         setState(() {
@@ -304,26 +351,188 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       _selectedLang = null;
       _selectedDuration = 'ALL';
       _sortOrder = 'recent';
+      _videoOnly = false;
+      _browseExplicitlyExited = false;
+      _isLoading = false;
+      _errorMessage = null;
+    });
+  }
+
+  String _getCategoryName(String slug) {
+    for (final c in _categories) {
+      if (c is Map && c['slug'] == slug) {
+        final name = c['name']?.toString();
+        if (name != null && name.isNotEmpty) return name;
+      }
+    }
+    return slug;
+  }
+
+  String _getLanguageName(String code) {
+    if (code == 'bm') return 'Bamanakan';
+    if (code == 'fr') return 'Français';
+    if (code == 'en') return 'English';
+    for (final l in _languages) {
+      if (l is Map && l['code'] == code) {
+        final name = l['name']?.toString();
+        if (name != null && name.isNotEmpty) return name;
+      }
+    }
+    return code.toUpperCase();
+  }
+
+  String _normalizeForMatch(String input) {
+    return input
+        .toLowerCase()
+        .replaceAll(RegExp(r'[àáâãäå]'), 'a')
+        .replaceAll(RegExp(r'[èéêë]'), 'e')
+        .replaceAll(RegExp(r'[ìíîï]'), 'i')
+        .replaceAll(RegExp(r'[òóôõö]'), 'o')
+        .replaceAll(RegExp(r'[ùúûü]'), 'u')
+        .replaceAll('ç', 'c');
+  }
+
+  String _resolveCategorySlug(List<String> keywords, String fallbackSlug) {
+    for (final cat in _categories.whereType<Map>()) {
+      final slug = '${cat['slug'] ?? ''}'.trim();
+      final name = _normalizeForMatch('${cat['name'] ?? ''}');
+      final normSlug = _normalizeForMatch(slug);
+      if (slug.isEmpty) continue;
+      for (final kw in keywords) {
+        if (normSlug.contains(kw) || name.contains(kw)) {
+          return slug;
+        }
+      }
+    }
+    return fallbackSlug;
+  }
+
+  void _applyBrowseTile(_ExploreTile tile) {
+    BkoHaptics.light();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _browseExplicitlyExited = true;
+      _query = '';
+      _searchController.clear();
+      _selectedCategory = tile.categorySlug;
+      _selectedLang = tile.langCode;
+      _selectedDuration = 'ALL';
+      _sortOrder = tile.sortOrder ?? 'recent';
+      _videoOnly = tile.videoOnly;
+      _activeView = 'episodes';
     });
     _fetchCatalog(reset: true);
   }
 
-  String _getCategoryName(String slug) {
-    final cat = _categories.firstWhere(
-      (c) => c['slug'] == slug,
-      orElse: () => null,
-    );
-    return cat?['name'] ?? slug;
-  }
+  List<_ExploreTile> _buildExploreTiles() {
+    final curated = <_ExploreTile>[
+      const _ExploreTile(
+        title: 'Classements',
+        icon: IconsaxPlusBold.crown_1,
+        startColor: Color(0xFFD97706),
+        endColor: Color(0xFF92400E),
+        sortOrder: 'popular',
+      ),
+      const _ExploreTile(
+        title: 'Vidéo',
+        icon: IconsaxPlusBold.video_play,
+        startColor: Color(0xFFE11D48),
+        endColor: Color(0xFF9F1239),
+        videoOnly: true,
+      ),
+      _ExploreTile(
+        title: 'Actualité & Médias',
+        icon: IconsaxPlusBold.global,
+        startColor: const Color(0xFFDC2626),
+        endColor: const Color(0xFF991B1B),
+        categorySlug: _resolveCategorySlug(
+            ['actualit', 'media', 'news', 'info'], 'actualite-medias'),
+      ),
+      _ExploreTile(
+        title: 'Business',
+        icon: IconsaxPlusBold.briefcase,
+        startColor: const Color(0xFF059669),
+        endColor: const Color(0xFF065F46),
+        categorySlug: _resolveCategorySlug(
+            ['business', 'econom', 'entrepren', 'finance'], 'business'),
+      ),
+      _ExploreTile(
+        title: 'Culture & Société',
+        icon: IconsaxPlusBold.music_filter,
+        startColor: const Color(0xFF7C3AED),
+        endColor: const Color(0xFF4C1D95),
+        categorySlug: _resolveCategorySlug(
+            ['culture', 'societ', 'art'], 'culture-societe'),
+      ),
+      _ExploreTile(
+        title: 'Éducation',
+        icon: IconsaxPlusBold.book_1,
+        startColor: const Color(0xFF2563EB),
+        endColor: const Color(0xFF1E3A8A),
+        categorySlug: _resolveCategorySlug(
+            ['educat', 'savoir', 'format', 'science'], 'education'),
+      ),
+      _ExploreTile(
+        title: 'Sport',
+        icon: IconsaxPlusBold.cup,
+        startColor: const Color(0xFFEA580C),
+        endColor: const Color(0xFF9A3412),
+        categorySlug: _resolveCategorySlug(['sport', 'foot'], 'sport'),
+      ),
+      const _ExploreTile(
+        title: 'Bamanakan',
+        icon: IconsaxPlusBold.translate,
+        startColor: Color(0xFFB45309),
+        endColor: Color(0xFF78350F),
+        langCode: 'bm',
+      ),
+      const _ExploreTile(
+        title: 'Français',
+        icon: IconsaxPlusBold.message_text_1,
+        startColor: Color(0xFF4F46E5),
+        endColor: Color(0xFF312E81),
+        langCode: 'fr',
+      ),
+      const _ExploreTile(
+        title: 'English',
+        icon: IconsaxPlusBold.language_square,
+        startColor: Color(0xFF0D9488),
+        endColor: Color(0xFF115E59),
+        langCode: 'en',
+      ),
+    ];
 
-  String _getLanguageName(String code) {
-    if (code == 'bm') return 'Bambara';
-    if (code == 'fr') return 'Français';
-    final lang = _languages.firstWhere(
-      (l) => l['code'] == code,
-      orElse: () => null,
-    );
-    return lang?['name'] ?? code.toUpperCase();
+    final coveredSlugs = curated
+        .map((t) => t.categorySlug)
+        .whereType<String>()
+        .map((s) => s.toLowerCase())
+        .toSet();
+    const extraPalettes = [
+      (Color(0xFF0891B2), Color(0xFF155E75), IconsaxPlusBold.discover_1),
+      (Color(0xFFC026D3), Color(0xFF701A75), IconsaxPlusBold.microphone_2),
+      (Color(0xFF16A34A), Color(0xFF14532D), IconsaxPlusBold.headphone),
+      (Color(0xFF9333EA), Color(0xFF581C87), IconsaxPlusBold.radio),
+    ];
+
+    var extraIdx = 0;
+    for (final cat in _categories.whereType<Map>()) {
+      final slug = '${cat['slug'] ?? ''}'.trim();
+      final name = decodeHtmlEntities(cat['name']).trim();
+      if (slug.isEmpty || name.isEmpty) continue;
+      if (coveredSlugs.contains(slug.toLowerCase())) continue;
+      coveredSlugs.add(slug.toLowerCase());
+      final palette = extraPalettes[extraIdx % extraPalettes.length];
+      extraIdx++;
+      curated.add(_ExploreTile(
+        title: name,
+        icon: palette.$3,
+        startColor: palette.$1,
+        endColor: palette.$2,
+        categorySlug: slug,
+      ));
+    }
+
+    return curated;
   }
 
   @override
@@ -335,11 +544,8 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     final canPop = widget.isStandalone || Navigator.canPop(context);
     final auth = ref.watch(authProvider);
 
-    final hasActiveFilters = (_selectedCategory != null && _selectedCategory!.isNotEmpty) ||
-        (_selectedLang != null && _selectedLang!.isNotEmpty) ||
-        _selectedDuration != 'ALL' ||
-        _sortOrder != 'recent' ||
-        _query.isNotEmpty;
+    final hasActiveFilters = _hasActiveFilters;
+    final showBrowseGrid = !hasActiveFilters && !_browseExplicitlyExited;
 
     return Scaffold(
       backgroundColor: BkoTheme.getBgObsidian(context),
@@ -455,22 +661,24 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               ),
             ),
 
-            // 2. Switcher de Vues (Épisodes / Émissions) & Tri
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  _buildViewTab('Épisodes', 'episodes'),
-                  const SizedBox(width: 8),
-                  _buildViewTab('Émissions', 'podcasts'),
-                  const Spacer(),
-                  // Tri dropdown chip
-                  _buildSortSelector(surface, border, textPri, textSec),
-                ],
+            if (!showBrowseGrid) ...[
+              // 2. Switcher de Vues (Épisodes / Émissions) & Tri
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    _buildViewTab('Épisodes', 'episodes'),
+                    const SizedBox(width: 8),
+                    _buildViewTab('Émissions', 'podcasts'),
+                    const Spacer(),
+                    // Tri dropdown chip
+                    _buildSortSelector(surface, border, textPri, textSec),
+                  ],
+                ),
               ),
-            ),
 
-            const SizedBox(height: 10),
+              const SizedBox(height: 10),
+            ],
 
             // 3. Pastilles de Filtres Actifs (Chips dismissibles)
             if (hasActiveFilters) ...[
@@ -480,36 +688,79 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   children: [
+                    if (_videoOnly)
+                      _buildFilterChip(
+                        label: 'Format: Vidéo',
+                        onRemove: () {
+                          setState(() {
+                            _videoOnly = false;
+                            if (!_hasActiveFilters) {
+                              _browseExplicitlyExited = false;
+                            }
+                          });
+                          if (_browseExplicitlyExited) {
+                            _fetchCatalog(reset: true);
+                          }
+                        },
+                      ),
                     if (_selectedCategory != null && _selectedCategory!.isNotEmpty)
                       _buildFilterChip(
                         label: 'Thème: ${_getCategoryName(_selectedCategory!)}',
                         onRemove: () {
-                          setState(() => _selectedCategory = null);
-                          _fetchCatalog(reset: true);
+                          setState(() {
+                            _selectedCategory = null;
+                            if (!_hasActiveFilters) {
+                              _browseExplicitlyExited = false;
+                            }
+                          });
+                          if (_browseExplicitlyExited) {
+                            _fetchCatalog(reset: true);
+                          }
                         },
                       ),
                     if (_selectedLang != null && _selectedLang!.isNotEmpty)
                       _buildFilterChip(
                         label: 'Langue: ${_getLanguageName(_selectedLang!)}',
                         onRemove: () {
-                          setState(() => _selectedLang = null);
-                          _fetchCatalog(reset: true);
+                          setState(() {
+                            _selectedLang = null;
+                            if (!_hasActiveFilters) {
+                              _browseExplicitlyExited = false;
+                            }
+                          });
+                          if (_browseExplicitlyExited) {
+                            _fetchCatalog(reset: true);
+                          }
                         },
                       ),
                     if (_selectedDuration != 'ALL')
                       _buildFilterChip(
                         label: 'Durée: ${_selectedDuration == 'SHORT' ? '< 20 min' : _selectedDuration == 'MEDIUM' ? '20-45 min' : '> 45 min'}',
                         onRemove: () {
-                          setState(() => _selectedDuration = 'ALL');
-                          _fetchCatalog(reset: true);
+                          setState(() {
+                            _selectedDuration = 'ALL';
+                            if (!_hasActiveFilters) {
+                              _browseExplicitlyExited = false;
+                            }
+                          });
+                          if (_browseExplicitlyExited) {
+                            _fetchCatalog(reset: true);
+                          }
                         },
                       ),
                     if (_sortOrder != 'recent')
                       _buildFilterChip(
                         label: 'Tri: ${_sortOrder == 'popular' ? 'Populaires' : 'Anciens'}',
                         onRemove: () {
-                          setState(() => _sortOrder = 'recent');
-                          _fetchCatalog(reset: true);
+                          setState(() {
+                            _sortOrder = 'recent';
+                            if (!_hasActiveFilters) {
+                              _browseExplicitlyExited = false;
+                            }
+                          });
+                          if (_browseExplicitlyExited) {
+                            _fetchCatalog(reset: true);
+                          }
                         },
                       ),
                     if (_query.isNotEmpty)
@@ -517,7 +768,15 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                         label: 'Recherche: "$_query"',
                         onRemove: () {
                           _searchController.clear();
-                          _onSearchChanged('');
+                          setState(() {
+                            _query = '';
+                            if (!_hasActiveFilters) {
+                              _browseExplicitlyExited = false;
+                            }
+                          });
+                          if (_browseExplicitlyExited) {
+                            _fetchCatalog(reset: true);
+                          }
                         },
                       ),
                     BkoBounceable(
@@ -553,17 +812,116 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               const SizedBox(height: 8),
             ],
 
-            // 4. Corps de résultats paginé
+            // 4. Grille de tuiles colorées (avant recherche) ou résultats paginés
             Expanded(
-              child: _isLoading
-                  ? _buildSkeletonList()
-                  : _errorMessage != null
-                      ? _buildErrorView()
-                      : _buildResultsList(textPri, textSec, surface, border),
+              child: showBrowseGrid
+                  ? _buildBrowseGrid(textPri)
+                  : _isLoading
+                      ? _buildSkeletonList()
+                      : _errorMessage != null
+                          ? _buildErrorView()
+                          : _buildResultsList(textPri, textSec, surface, border),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildBrowseGrid(Color textPri) {
+    final tiles = _buildExploreTiles();
+    return CustomScrollView(
+      key: const Key('explore_category_tiles_grid'),
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          sliver: SliverToBoxAdapter(
+            child: Text(
+              'Parcourir',
+              style: BkoTheme.fontPoppins(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                color: textPri,
+              ),
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              childAspectRatio: 1.62,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final tile = tiles[index];
+                return Semantics(
+                  button: true,
+                  label: tile.title,
+                  child: BkoBounceable(
+                    onTap: () => _applyBrowseTile(tile),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [tile.startColor, tile.endColor],
+                          ),
+                        ),
+                        child: Stack(
+                          children: [
+                            Positioned(
+                              right: -8,
+                              bottom: -10,
+                              child: Transform.rotate(
+                                angle: 0.22,
+                                child: Icon(
+                                  tile.icon,
+                                  size: 66,
+                                  color: BkoTheme.onMedia
+                                      .withValues(alpha: 0.22),
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Align(
+                                alignment: Alignment.bottomLeft,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 26),
+                                  child: Text(
+                                    tile.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: BkoTheme.fontPoppins(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      height: 1.15,
+                                      color: BkoTheme.onMedia,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+              childCount: tiles.length,
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -961,4 +1319,26 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       ),
     );
   }
+}
+
+class _ExploreTile {
+  final String title;
+  final IconData icon;
+  final Color startColor;
+  final Color endColor;
+  final String? categorySlug;
+  final String? langCode;
+  final String? sortOrder;
+  final bool videoOnly;
+
+  const _ExploreTile({
+    required this.title,
+    required this.icon,
+    required this.startColor,
+    required this.endColor,
+    this.categorySlug,
+    this.langCode,
+    this.sortOrder,
+    this.videoOnly = false,
+  });
 }

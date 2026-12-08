@@ -200,8 +200,8 @@ void main() {
     await tester.pumpWidget(ProviderScope(
         overrides: [
           audioHandlerProvider.overrideWithValue(audio),
-          authProvider.overrideWith(
-              (ref) => AuthNotifier.withInitialState(const AuthState())),
+          authProvider.overrideWith((ref) => AuthNotifier.withInitialState(
+              const AuthState(isAuthenticated: true, token: 'test-token'))),
           homeDataProvider.overrideWith((ref) => ServerOnlyHome(ref)),
         ],
         child: MaterialApp.router(
@@ -275,8 +275,8 @@ void main() {
         await tester.pumpWidget(ProviderScope(
             overrides: [
               audioHandlerProvider.overrideWithValue(audio),
-              authProvider.overrideWith(
-                  (ref) => AuthNotifier.withInitialState(const AuthState())),
+              authProvider.overrideWith((ref) => AuthNotifier.withInitialState(
+                  const AuthState(isAuthenticated: true, token: 'test-token'))),
               homeDataProvider.overrideWith((ref) => FixtureHome(ref)),
             ],
             child: MaterialApp.router(

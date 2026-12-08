@@ -10,7 +10,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/network/bko_api.dart';
 import '../auth/auth_controller.dart';
+import '../home/recommendation_providers.dart';
 import '../player/bko_audio_handler.dart';
 import '../../core/network/bko_telemetry.dart';
 import '../../core/utils/html_entity_decoder.dart';
@@ -263,6 +266,9 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
   String? _telemetrySessionId;
   int _lastProgressSec = 0;
   DateTime? _lastTickTime;
+  bool _isFetchingUpNext = false;
+  String? _lastCompletedEpisodeId;
+  final Set<String> _sessionPlayedEpisodeIds = {};
 
   ActiveEpisodeNotifier(this._audioHandler, {Ref? ref})
       : _ref = ref,
@@ -314,9 +320,12 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
             isPlaying: playerState.playing,
             playbackStatus: newStatus,
           );
-          // Auto-advance to next queued track on completion
+          // Auto-advance to next queued track or intelligent up-next on completion
           if (playerState.processingState == ProcessingState.completed) {
-            playNextInQueue();
+            unawaited(_advanceAfterCompletion(
+              finishedEpisodeId: state.episodeId,
+              previousMode: 'AUDIO',
+            ));
           }
         }
       },
@@ -504,6 +513,13 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
     // Initialiser une nouvelle session d'écoute pour la télémétrie
     _telemetrySessionId = BkoTelemetryService().generateSessionId();
     _lastProgressSec = startPos.inSeconds;
+    _lastCompletedEpisodeId = null;
+    if (epId.isNotEmpty) {
+      _sessionPlayedEpisodeIds.add(epId);
+      if (_sessionPlayedEpisodeIds.length > 50) {
+        _sessionPlayedEpisodeIds.remove(_sessionPlayedEpisodeIds.first);
+      }
+    }
 
     if (epId.isNotEmpty) {
       _trackListeningEvent(
@@ -590,7 +606,11 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
     }));
     unawaited(_ref?.read(localDiscoveryProvider).record({
       'id': episodeId,
-      'podcast': {'slug': podcastSlug, 'name': showName},
+      'podcast': {
+        if (podcastId != null && podcastId.isNotEmpty) 'id': podcastId,
+        'slug': podcastSlug,
+        'name': showName,
+      },
     }, listened: true));
     return true;
   }
@@ -698,6 +718,133 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
       episodeSlug: nextItem.episodeSlug,
       newQueue: remainingQueue,
     );
+  }
+
+  /// Enchaîne automatiquement à la fin d'un épisode : file d'attente d'abord,
+  /// puis recommandation intelligente GET /recommendations/up-next/:episodeId.
+  Future<bool> _advanceAfterCompletion({
+    required String finishedEpisodeId,
+    required String previousMode,
+  }) async {
+    if (finishedEpisodeId.isNotEmpty &&
+        _lastCompletedEpisodeId == finishedEpisodeId) {
+      return false;
+    }
+    if (finishedEpisodeId.isNotEmpty) {
+      _lastCompletedEpisodeId = finishedEpisodeId;
+    }
+
+    if (state.queue.isNotEmpty) {
+      return playNextInQueue();
+    }
+
+    if (finishedEpisodeId.isEmpty) return false;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final autoPlayEnabled = prefs.getBool('bko_pref_autoplay_next') ?? true;
+      if (!autoPlayEnabled) return false;
+    } catch (_) {
+      // En cas d'indisponibilité de SharedPreferences, l'auto-play reste actif par défaut.
+    }
+
+    return playUpNextRecommendation(
+      finishedEpisodeId,
+      preferredMode: previousMode,
+    );
+  }
+
+  /// Appelle GET /recommendations/up-next/:episodeId et lance automatiquement l'épisode suivant.
+  Future<bool> playUpNextRecommendation(
+    String finishedEpisodeId, {
+    String? preferredMode,
+  }) async {
+    if (!mounted || _isFetchingUpNext || finishedEpisodeId.trim().isEmpty) {
+      return false;
+    }
+    _isFetchingUpNext = true;
+    try {
+      final auth = _ref?.read(authProvider);
+      final token = (auth != null && auth.isAuthenticated) ? auth.token : null;
+      final localDiscovery = _ref?.read(localDiscoveryProvider);
+
+      final nextEp = await fetchUpNextRecommendation(
+        episodeId: finishedEpisodeId,
+        token: token,
+        localDiscovery: localDiscovery,
+        extraExcludedIds: _sessionPlayedEpisodeIds,
+      );
+      if (!mounted || nextEp == null) return false;
+
+      // Ne pas écraser une lecture que l'utilisateur vient de lancer manuellement.
+      if (state.episodeId != finishedEpisodeId ||
+          state.playbackStatus != PlaybackStatus.completed) {
+        return false;
+      }
+
+      final nextId = '${nextEp['id'] ?? ''}'.trim();
+      if (nextId.isEmpty) return false;
+
+      final podcast =
+          nextEp['podcast'] is Map ? nextEp['podcast'] as Map : null;
+      final durationSec = nextEp['durationSeconds'] as num? ?? 0;
+      final durationLabel =
+          durationSec > 0 ? '${(durationSec / 60).round()} min' : '';
+      final audioUrl = BkoApi.extractAudioUrl(nextEp);
+      final videoUrl = BkoApi.extractVideoUrl(nextEp);
+
+      String? localAudio;
+      if (_ref != null) {
+        final downloads = _ref!.read(downloadProvider);
+        final task = downloads.cast<DownloadTask?>().firstWhere(
+              (t) => t?.episodeId == nextId,
+              orElse: () => null,
+            );
+        if (task?.status == DownloadStatus.completed) {
+          localAudio = task?.localPath;
+        }
+      }
+
+      final effectiveAudio = localAudio ?? audioUrl;
+      final hasAudio = effectiveAudio != null && effectiveAudio.isNotEmpty;
+      final hasVideo = videoUrl != null && videoUrl.isNotEmpty;
+      if (!hasAudio && !hasVideo) return false;
+
+      final targetMode =
+          (preferredMode == 'VIDEO' && hasVideo)
+              ? 'VIDEO'
+              : (hasAudio ? 'AUDIO' : 'VIDEO');
+
+      final played = await playEpisode(
+        title: decodeHtmlEntities(nextEp['title'], fallback: 'Épisode'),
+        showName: decodeHtmlEntities(podcast?['name'] ?? nextEp['showName']),
+        duration: durationLabel,
+        coverUrl: BkoApi.extractCoverUrl(nextEp) ??
+            '${nextEp['cover'] ?? podcast?['cover'] ?? ''}',
+        audioUrl: effectiveAudio,
+        videoUrl: videoUrl,
+        hasAudio: hasAudio,
+        hasVideo: hasVideo,
+        initialMode: targetMode,
+        episodeId: nextId,
+        podcastId: '${nextEp['podcastId'] ?? podcast?['id'] ?? ''}',
+        podcastSlug: '${podcast?['slug'] ?? nextEp['podcastSlug'] ?? ''}',
+        episodeSlug: '${nextEp['slug'] ?? ''}',
+      );
+
+      if (played) {
+        unawaited(BkoPosthog.capture('up_next_autoplay', properties: {
+          'fromEpisodeId': finishedEpisodeId,
+          'toEpisodeId': nextId,
+          'mode': targetMode,
+        }));
+      }
+      return played;
+    } catch (_) {
+      return false;
+    } finally {
+      _isFetchingUpNext = false;
+    }
   }
 
   /// Sets playback speed (e.g. 0.75, 1.0, 1.25, 1.5, 2.0)
@@ -849,12 +996,31 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
 
   void onVideoEnded() {
     if (!mounted || state.mode != 'VIDEO' || !state.hasActiveEpisode) return;
+    final completedEpisodeId = state.episodeId;
     _lastTickTime = null;
+    if (_telemetrySessionId != null && completedEpisodeId.isNotEmpty) {
+      _trackListeningEvent(
+        sessionId: _telemetrySessionId!,
+        episodeId: completedEpisodeId,
+        eventType: 'complete',
+        positionSeconds: state.currentPosition.inSeconds,
+        playbackRate: state.playbackSpeed,
+      );
+    }
+    if (completedEpisodeId.isNotEmpty) {
+      _ref?.read(downloadProvider.notifier).onEpisodePlaybackCompleted(
+            completedEpisodeId,
+            podcastSlug: state.podcastSlug,
+          );
+    }
     state = state.copyWith(
       isPlaying: false,
       playbackStatus: PlaybackStatus.completed,
     );
-    playNextInQueue();
+    unawaited(_advanceAfterCompletion(
+      finishedEpisodeId: completedEpisodeId,
+      previousMode: 'VIDEO',
+    ));
   }
 
   void onVideoError(String message) {

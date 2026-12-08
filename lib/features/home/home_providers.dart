@@ -76,11 +76,17 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
   final Ref ref;
   Future<void>? _inFlightFetch;
   int _requestGeneration = 0;
-  String? _activeUserId;
+  String _activeAuthKey = '';
 
   HomeDataNotifier(this.ref) : super(const HomeDataState()) {
-    _activeUserId = ref.read(authProvider).user?['id'] as String?;
+    _activeAuthKey = _authKeyOf(ref.read(authProvider));
     fetchInitial();
+  }
+
+  static String _authKeyOf(AuthState auth) {
+    final userId = auth.user?['id']?.toString() ?? '';
+    final token = auth.token ?? '';
+    return '${auth.isAuthenticated}|$userId|$token';
   }
 
   List<dynamic> _asList(dynamic value) {
@@ -116,7 +122,8 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
   Future<void> _performFetch(
       {required bool isInitial, bool silent = false}) async {
     final int thisGeneration = ++_requestGeneration;
-    final String? thisUserId = ref.read(authProvider).user?['id'] as String?;
+    final auth = ref.read(authProvider);
+    final String thisAuthKey = _authKeyOf(auth);
 
     if (isInitial) {
       state = state.copyWith(isLoading: true, clearError: true);
@@ -125,8 +132,6 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
     }
 
     try {
-      final auth = ref.read(authProvider);
-
       final previousSlides = state.homeData?['heroSlides'];
       final previousIds = previousSlides is List
           ? previousSlides
@@ -148,12 +153,14 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
 
       final homeDataRes = await BkoApi.get(
         homeUrl,
-        token: auth.token,
+        token: auth.isAuthenticated ? auth.token : null,
       );
       final categoriesRes = await BkoApi.get('/categories');
 
       List<dynamic> history = [];
-      if (auth.isAuthenticated && auth.token != null) {
+      if (auth.isAuthenticated &&
+          auth.token != null &&
+          auth.token!.isNotEmpty) {
         try {
           final h =
               await BkoApi.get('/me/continue-listening', token: auth.token);
@@ -162,9 +169,10 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
       }
 
       // Vérification stricte d'identité et de génération :
-      // Si l'utilisateur a changé ou qu'une nouvelle requête a été initiée entre-temps,
+      // Si l'utilisateur ou le token a changé ou qu'une nouvelle requête a été initiée entre-temps,
       // la réponse est obsolète et ne doit JAMAIS écraser l'état courant.
-      if (thisGeneration != _requestGeneration || thisUserId != _activeUserId) {
+      if (thisGeneration != _requestGeneration ||
+          thisAuthKey != _activeAuthKey) {
         return;
       }
 
@@ -203,7 +211,8 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
         clearError: true,
       );
     } catch (e) {
-      if (thisGeneration != _requestGeneration || thisUserId != _activeUserId) {
+      if (thisGeneration != _requestGeneration ||
+          thisAuthKey != _activeAuthKey) {
         return;
       }
       state = state.copyWith(
@@ -240,18 +249,19 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
 
     state = state.copyWith(isLoadingMore: true, clearFeedError: true);
     final int thisGeneration = _requestGeneration;
-    final String? thisUserId = ref.read(authProvider).user?['id'] as String?;
+    final auth = ref.read(authProvider);
+    final String thisAuthKey = _authKeyOf(auth);
 
     try {
-      final auth = ref.read(authProvider);
       final cursorParam =
           state.nextCursor != null ? '&cursor=${state.nextCursor}' : '';
       final feedRes = await BkoApi.get(
         '/home/feed?country=all&category=${state.selectedCategory}$cursorParam&limit=12',
-        token: auth.token,
+        token: auth.isAuthenticated ? auth.token : null,
       );
 
-      if (thisGeneration != _requestGeneration || thisUserId != _activeUserId) {
+      if (thisGeneration != _requestGeneration ||
+          thisAuthKey != _activeAuthKey) {
         return;
       }
 
@@ -290,7 +300,8 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
         state = state.copyWith(isLoadingMore: false);
       }
     } catch (_) {
-      if (thisGeneration == _requestGeneration && thisUserId == _activeUserId) {
+      if (thisGeneration == _requestGeneration &&
+          thisAuthKey == _activeAuthKey) {
         state = state.copyWith(
           isLoadingMore: false,
           feedError: 'Impossible de charger la suite du catalogue.',
@@ -299,13 +310,15 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
     }
   }
 
-  void onUserChanged(String? newUserId) {
-    _activeUserId = newUserId;
-    // Invalide immédiatement toute requête en vol de l'ancien compte
+  void onAuthChanged(AuthState nextAuth) {
+    final nextKey = _authKeyOf(nextAuth);
+    if (nextKey == _activeAuthKey) return;
+    _activeAuthKey = nextKey;
+    // Invalide immédiatement toute requête en vol de l'ancien compte ou session
     _requestGeneration++;
     _inFlightFetch = null;
 
-    if (newUserId == null) {
+    if (!nextAuth.isAuthenticated) {
       // Déconnexion : efface immédiatement toutes les données personnelles (sections personnalisées, historique)
       state = state.copyWith(
         clearHomeData: true,
@@ -317,10 +330,10 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
         isRefreshing: false,
         isLoadingMore: false,
       );
-      // Recharge l'accueil anonyme propre
+      // Recharge l'accueil invité propre
       refresh(silent: false);
     } else {
-      // Changement de compte : efface les données de l'ancien compte et recharge immédiatement
+      // Connexion / restauration de session / changement de compte : recharge immédiatement avec le token
       state = state.copyWith(
         clearHomeData: true,
         historyData: const [],
@@ -340,11 +353,11 @@ final homeDataProvider =
     StateNotifierProvider<HomeDataNotifier, HomeDataState>((ref) {
   final notifier = HomeDataNotifier(ref);
 
-  ref.listen<String?>(
-    authProvider.select((a) => a.user?['id'] as String?),
+  ref.listen<String>(
+    authProvider.select(HomeDataNotifier._authKeyOf),
     (previous, next) {
       if (previous != next) {
-        notifier.onUserChanged(next);
+        notifier.onAuthChanged(ref.read(authProvider));
       }
     },
   );

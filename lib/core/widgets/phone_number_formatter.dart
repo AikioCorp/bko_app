@@ -107,6 +107,24 @@ class PhoneNumberTextInputFormatter extends TextInputFormatter {
     return buffer.toString();
   }
 
+  /// Extrait jusqu'à 8 chiffres nationaux Mali (retire +223 / 223 si présent).
+  static String extractMaliDigits(String rawText) {
+    final digits = extractNationalDigits(rawText, 'ML');
+    return digits.length > 8 ? digits.substring(0, 8) : digits;
+  }
+
+  /// Formate un numéro Mali en `XX XX XX XX` (8 chiffres maximum).
+  static String formatMaliNumber(String rawText) {
+    return formatNumber(extractMaliDigits(rawText), 'ML');
+  }
+
+  /// Retourne le numéro au format international `+223XXXXXXXX` ou `null` si vide.
+  static String? toMaliE164(String rawText) {
+    final digits = extractMaliDigits(rawText);
+    if (digits.length != 8) return null;
+    return '+223$digits';
+  }
+
   static String getPhoneHint(String countryCode) {
     switch (countryCode.toUpperCase()) {
       case 'ML':
