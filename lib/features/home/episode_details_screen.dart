@@ -14,6 +14,7 @@ import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_download_toast.dart';
 import '../../core/widgets/bko_toast.dart';
 import '../../core/widgets/bko_haptics.dart';
+import '../../core/widgets/creator_support_coming_soon.dart';
 import '../../core/widgets/netflix_detail_sheet.dart';
 import '../../core/widgets/skeleton_loaders.dart';
 import '../auth/auth_controller.dart';
@@ -1009,6 +1010,9 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
                 ],
               ),
             ),
+
+            const SizedBox(height: 14),
+            CreatorSupportBanner(showName: podcastName),
 
             const SizedBox(height: 24),
 

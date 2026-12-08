@@ -292,6 +292,12 @@ class _BecomeCreatorScreenState extends ConsumerState<BecomeCreatorScreen> {
                   IconsaxPlusLinear.wallet_money,
                   'Publication selon les droits disponibles pour votre compte',
                 ),
+                const SizedBox(height: 10),
+                _buildBenefitRow(
+                  context,
+                  IconsaxPlusLinear.gift,
+                  'Soutien direct des auditeurs (bientôt disponible)',
+                ),
               ],
             ),
           ),

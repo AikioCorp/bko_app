@@ -10,6 +10,7 @@ import '../../../core/theme/bko_theme.dart';
 import '../../../core/utils/html_entity_decoder.dart';
 import '../../../core/widgets/bko_download_toast.dart';
 import '../../../core/widgets/bko_toast.dart';
+import '../../../core/widgets/creator_support_coming_soon.dart';
 import '../../auth/auth_controller.dart';
 import '../../auth/auth_modal.dart';
 import '../../downloads/download_manager.dart';
@@ -567,6 +568,27 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
             onTap: _handleGoToPodcast,
           ),
 
+          _buildActionTile(
+            icon: IconsaxPlusLinear.gift,
+            iconColor: BkoTheme.getAccent(context),
+            title: 'Soutenir le créateur',
+            subtitle: 'Faire un don direct depuis l’app',
+            badge: 'Bientôt',
+            textPri: textPri,
+            textSec: textSec,
+            onTap: () {
+              final rootContext =
+                  Navigator.of(context, rootNavigator: true).context;
+              Navigator.pop(context);
+              if (rootContext.mounted) {
+                CreatorSupportComingSoonSheet.show(
+                  rootContext,
+                  showName: podcastName,
+                );
+              }
+            },
+          ),
+
           Divider(color: border, height: 16),
 
           _buildActionTile(
@@ -604,10 +626,12 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
     required Color textSec,
     required VoidCallback onTap,
     bool isLoading = false,
+    String? badge,
   }) {
+    final accent = BkoTheme.getAccent(context);
     return Semantics(
       button: true,
-      label: title,
+      label: badge != null ? '$title, $badge' : title,
       child: InkWell(
         onTap: isLoading ? null : onTap,
         splashColor: BkoTheme.goldAccent.withValues(alpha: 0.1),
@@ -636,13 +660,45 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      title,
-                      style: BkoTheme.fontLato(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: textPri,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: BkoTheme.fontLato(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: textPri,
+                            ),
+                          ),
+                        ),
+                        if (badge != null) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: accent.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Text(
+                              badge,
+                              style: BkoTheme.fontLato(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: accent,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     Text(
                       subtitle,

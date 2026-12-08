@@ -13,6 +13,7 @@ import '../../core/widgets/app_back_button.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/bko_toast.dart';
+import '../../core/widgets/creator_support_coming_soon.dart';
 import '../../core/widgets/equalizer_loader.dart';
 import '../../core/widgets/netflix_detail_sheet.dart';
 import '../../core/widgets/skeleton_loaders.dart';
@@ -667,6 +668,9 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
                 ),
               ],
             ),
+
+            const SizedBox(height: 14),
+            CreatorSupportBanner(showName: name),
 
             const SizedBox(height: 24),
 
