@@ -94,8 +94,12 @@ class BkoApi {
     return '$base/$cleanPath';
   }
 
-  static Future<dynamic> get(String path, {String? token}) =>
-      _request('GET', path, token: token);
+  static Future<dynamic> get(
+    String path, {
+    String? token,
+    bool bypassCache = false,
+  }) =>
+      _request('GET', path, token: token, bypassCache: bypassCache);
 
   static Future<dynamic> post(
     String path,
@@ -130,6 +134,7 @@ class BkoApi {
     String path, {
     Map<String, dynamic>? body,
     String? token,
+    bool bypassCache = false,
     bool isRetry = false,
   }) async {
     final fullUrl = _buildUrl(path);
@@ -142,6 +147,10 @@ class BkoApi {
           headers: {
             if (token != null && token.isNotEmpty)
               'Authorization': 'Bearer $token',
+            if (bypassCache) ...const {
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+              'Pragma': 'no-cache',
+            },
           },
         ),
       );
@@ -192,7 +201,7 @@ class BkoApi {
         try {
           final newToken = await tokenRefreshHandler!();
           if (newToken != null && newToken.isNotEmpty) {
-            return _request(method, path, body: body, token: newToken, isRetry: true);
+            return _request(method, path, body: body, token: newToken, bypassCache: bypassCache, isRetry: true);
           }
         } catch (_) {}
         onSessionExpired?.call();
@@ -246,7 +255,7 @@ class BkoApi {
         try {
           final newToken = await tokenRefreshHandler!();
           if (newToken != null && newToken.isNotEmpty) {
-            return _request(method, path, body: body, token: newToken, isRetry: true);
+            return _request(method, path, body: body, token: newToken, bypassCache: bypassCache, isRetry: true);
           }
         } catch (_) {}
         onSessionExpired?.call();

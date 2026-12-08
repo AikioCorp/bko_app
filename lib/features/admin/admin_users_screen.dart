@@ -35,6 +35,31 @@ bool hasAdminPermission(Map<String, dynamic>? access, String code) {
   return perms.contains(code);
 }
 
+const List<String> kAdminMobilePermissions = [
+  'dashboard.view',
+  'users.view',
+  'users.create',
+  'users.edit',
+  'catalog.view',
+  'catalog.edit',
+  'offers.view',
+  'offers.edit',
+  'reviews.view',
+  'reviews.edit',
+  'claims.view',
+  'claims.edit',
+  'moderation.view',
+  'moderation.edit',
+];
+
+bool hasAnyAdminAccess(Map<String, dynamic>? access) {
+  if (access == null) return false;
+  if (access['isSuperAdmin'] == true) return true;
+  final perms =
+      (access['permissions'] as List?)?.map((e) => '$e').toSet() ?? const {};
+  return kAdminMobilePermissions.any(perms.contains);
+}
+
 /// Écran mobile de création et modification des comptes utilisateurs
 /// réservé aux administrateurs et membres autorisés (users.view / users.create / users.edit).
 class AdminUsersScreen extends ConsumerStatefulWidget {

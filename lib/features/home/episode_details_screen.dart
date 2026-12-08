@@ -14,6 +14,7 @@ import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_download_toast.dart';
 import '../../core/widgets/bko_toast.dart';
 import '../../core/widgets/bko_haptics.dart';
+import '../../core/widgets/netflix_detail_sheet.dart';
 import '../../core/widgets/skeleton_loaders.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_modal.dart';
@@ -55,11 +56,60 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
   bool _descriptionExpanded = false;
 
   List<Map<String, String>> _chapters = [];
+  late final StateController<String?> _inlineVideoController;
+  String? _claimedInlineVideoEpisodeId;
 
   @override
   void initState() {
     super.initState();
+    _inlineVideoController = ref.read(inlineVideoEpisodeIdProvider.notifier);
     _fetchEpisodeDetails();
+  }
+
+  @override
+  void dispose() {
+    final claimed = _claimedInlineVideoEpisodeId;
+    _claimedInlineVideoEpisodeId = null;
+    if (claimed != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_inlineVideoController.mounted &&
+            _inlineVideoController.state == claimed) {
+          _inlineVideoController.state = null;
+        }
+      });
+    }
+    super.dispose();
+  }
+
+  void _claimInlineVideoNow(String episodeId) {
+    if (episodeId.isEmpty) return;
+    _claimedInlineVideoEpisodeId = episodeId;
+    if (_inlineVideoController.mounted &&
+        _inlineVideoController.state != episodeId) {
+      _inlineVideoController.state = episodeId;
+    }
+  }
+
+  void _syncInlineVideoPostFrame(String? desiredEpisodeId) {
+    if (_claimedInlineVideoEpisodeId == desiredEpisodeId) {
+      if (desiredEpisodeId == null) return;
+      if (_inlineVideoController.mounted &&
+          _inlineVideoController.state == desiredEpisodeId) {
+        return;
+      }
+    }
+    final previous = _claimedInlineVideoEpisodeId;
+    _claimedInlineVideoEpisodeId = desiredEpisodeId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_inlineVideoController.mounted) return;
+      if (desiredEpisodeId != null && desiredEpisodeId.isNotEmpty) {
+        if (_inlineVideoController.state != desiredEpisodeId) {
+          _inlineVideoController.state = desiredEpisodeId;
+        }
+      } else if (previous != null && _inlineVideoController.state == previous) {
+        _inlineVideoController.state = null;
+      }
+    });
   }
 
   Future<void> _fetchEpisodeDetails() => _loadEpisodeFromApi();
@@ -104,6 +154,17 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
       }
 
       if (!mounted) return;
+      final loadedEpisodeId = '${episode['id'] ?? ''}';
+      final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
+      final activeNow = ref.read(activeEpisodeProvider);
+      if (isCurrentRoute &&
+          loadedEpisodeId.isNotEmpty &&
+          activeNow.hasActiveEpisode &&
+          activeNow.mode == 'VIDEO' &&
+          activeNow.episodeId == loadedEpisodeId &&
+          !ref.read(isFullPlayerOpenProvider)) {
+        _claimInlineVideoNow(loadedEpisodeId);
+      }
       setState(() {
         _podcast = podcast;
         _episode = episode;
@@ -141,6 +202,10 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
     final localAudio = downloadTask?.status == DownloadStatus.completed
         ? downloadTask?.localPath
         : null;
+
+    if (mode == 'VIDEO' && episodeId.isNotEmpty) {
+      _claimInlineVideoNow(episodeId);
+    }
 
     await ref.read(activeEpisodeProvider.notifier).handlePlayOrPause(
           title: '${episode['title'] ?? ''}',
@@ -319,7 +384,13 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
       return Scaffold(
         backgroundColor: BkoTheme.getBgObsidian(context),
         appBar: AppBar(
-        actions: const [AppHeaderActions()],
+          actions: [
+            const AppHeaderActions(),
+            NetflixSheetCloseButton(
+              fallbackLocation: '/podcasts/${widget.podcastSlug}',
+            ),
+            const SizedBox(width: 4),
+          ],
           elevation: 0,
           backgroundColor: Colors.transparent,
           leading: AppBackButton(
@@ -426,12 +497,12 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
           fallbackLocation: '/podcasts/${widget.podcastSlug}',
         ),
         actions: [
-          const AppHeaderActions(),
           IconButton(
+            visualDensity: VisualDensity.compact,
             icon: Icon(
               _isLiked ? IconsaxPlusBold.heart : IconsaxPlusLinear.heart,
               color: _isLiked ? BkoTheme.getError(context) : BkoTheme.getTextPrimary(context),
-              size: 22,
+              size: 21,
             ),
             tooltip: _isLiked ? 'Ne plus aimer' : 'Aimer cet épisode',
             onPressed: () {
@@ -440,10 +511,12 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
             },
           ),
           IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: _isSaved ? 'Retirer des favoris' : 'Enregistrer',
             icon: Icon(
               _isSaved ? IconsaxPlusBold.archive_add : IconsaxPlusLinear.archive_add,
               color: _isSaved ? BkoTheme.goldAccent : BkoTheme.getTextPrimary(context),
-              size: 22,
+              size: 21,
             ),
             onPressed: () {
               BkoHaptics.light();
@@ -451,26 +524,34 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
             },
           ),
           IconButton(
-            icon: Icon(IconsaxPlusLinear.share, color: BkoTheme.getTextPrimary(context), size: 22),
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Partager',
+            icon: Icon(IconsaxPlusLinear.share, color: BkoTheme.getTextPrimary(context), size: 21),
             onPressed: () {
               BkoHaptics.select();
               _shareEpisode();
             },
           ),
           IconButton(
-            icon: Icon(IconsaxPlusLinear.more, color: BkoTheme.getTextPrimary(context), size: 22),
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Plus d\'options',
+            icon: Icon(IconsaxPlusLinear.more, color: BkoTheme.getTextPrimary(context), size: 21),
             onPressed: () {
               BkoHaptics.select();
               _openMoreActions();
             },
           ),
+          NetflixSheetCloseButton(
+            fallbackLocation: '/podcasts/${widget.podcastSlug}',
+          ),
+          const SizedBox(width: 4),
         ],
       ),
       body: NotificationListener<ScrollNotification>(
         onNotification: (notification) =>
             handleShellScrollNotification(notification, ref),
         child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
+          physics: const ClampingScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -479,20 +560,27 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
             () {
               final active = ref.watch(activeEpisodeProvider);
               final isFullPlayerOpen = ref.watch(isFullPlayerOpenProvider);
+              final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
               final bool isThisEpisodeActive =
                   active.hasActiveEpisode && active.episodeId == episodeId;
-              final bool isVideoPlayingHere = isThisEpisodeActive &&
+              final bool isVideoPlayingHere = isCurrentRoute &&
+                  isThisEpisodeActive &&
                   active.mode == 'VIDEO' &&
                   !isFullPlayerOpen;
 
+              _syncInlineVideoPostFrame(
+                  isVideoPlayingHere ? episodeId : null);
+
               if (isVideoPlayingHere) {
                 return BkoYoutubePlayerWidget(
+                  key: ValueKey('inline-video-$episodeId'),
                   coverUrl: cover,
                   videoUrl: videoUrl,
-                  isPlaying: active.isPlaying,
+                  isPlaying: active.isPlaying || active.isBuffering,
                   startPosition: active.currentPosition,
                   videoSeekRequestId: active.videoSeekRequestId,
                   videoSeekTarget: active.videoSeekTarget,
+                  playbackSpeed: active.playbackSpeed,
                   onProgressChanged: (cur, tot) {
                     ref
                         .read(activeEpisodeProvider.notifier)
@@ -728,94 +816,104 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: borderSub),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  // Télécharger (uniquement si une source audio téléchargeable existe)
-                  if (hasAudio)
-                    _buildActionButton(
-                      icon: isDownloaded
-                          ? Icons.download_done_rounded
-                          : isDownloading
-                              ? Icons.downloading_rounded
-                              : Icons.download_rounded,
-                      iconColor: isDownloaded
-                          ? BkoTheme.goldAccent
-                          : isDownloading
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    // Télécharger (uniquement si une source audio téléchargeable existe)
+                    if (hasAudio)
+                      Expanded(
+                        child: _buildActionButton(
+                          icon: isDownloaded
+                              ? Icons.download_done_rounded
+                              : isDownloading
+                                  ? Icons.downloading_rounded
+                                  : Icons.download_rounded,
+                          iconColor: isDownloaded
                               ? BkoTheme.goldAccent
-                              : textPri,
-                      label: isDownloaded
-                          ? 'Téléchargé'
-                          : isDownloading
-                              ? '${((downloadTask?.progress ?? 0) * 100).toInt()}%'
-                              : 'Télécharger',
-                      onTap: () async {
-                        if (_episode == null) return;
-                        if (isDownloaded) {
-                          ref
-                              .read(downloadProvider.notifier)
-                              .deleteTask(episodeId);
-                          BkoToast.showInfo(
-                            context,
-                            title: 'Téléchargement retiré',
-                            message: _episode?['title'],
-                            icon: IconsaxPlusBold.document_download,
-                          );
-                        } else {
-                          try {
-                            await ref
-                                .read(downloadProvider.notifier)
-                                .startDownload(_episode!);
-                              if (!context.mounted) return;
-                            BkoDownloadToast.show(
-                              context,
-                              title: _episode?['title'] ?? 'Épisode',
-                              podcastName: _episode?['podcast']?['name'],
-                            );
-                          } on DownloadLimitException {
-                            if (!context.mounted) return;
-                              DownloadLimitDialog.show(context,
-                                  onAuthenticated: () async {
-                                if (mounted) {
-                                  await ref.read(downloadProvider.notifier).startDownload(_episode!);
-                                }
-                              });
-                          }
-                        }
-                      },
+                              : isDownloading
+                                  ? BkoTheme.goldAccent
+                                  : textPri,
+                          label: isDownloaded
+                              ? 'Téléchargé'
+                              : isDownloading
+                                  ? '${((downloadTask?.progress ?? 0) * 100).toInt()}%'
+                                  : 'Télécharger',
+                          onTap: () async {
+                            if (_episode == null) return;
+                            if (isDownloaded) {
+                              ref
+                                  .read(downloadProvider.notifier)
+                                  .deleteTask(episodeId);
+                              BkoToast.showInfo(
+                                context,
+                                title: 'Téléchargement retiré',
+                                message: _episode?['title'],
+                                icon: IconsaxPlusBold.document_download,
+                              );
+                            } else {
+                              try {
+                                await ref
+                                    .read(downloadProvider.notifier)
+                                    .startDownload(_episode!);
+                                if (!context.mounted) return;
+                                BkoDownloadToast.show(
+                                  context,
+                                  title: _episode?['title'] ?? 'Épisode',
+                                  podcastName: _episode?['podcast']?['name'],
+                                );
+                              } on DownloadLimitException {
+                                if (!context.mounted) return;
+                                DownloadLimitDialog.show(context,
+                                    onAuthenticated: () async {
+                                  if (mounted) {
+                                    await ref
+                                        .read(downloadProvider.notifier)
+                                        .startDownload(_episode!);
+                                  }
+                                });
+                              }
+                            }
+                          },
+                        ),
+                      ),
+
+                    // Enregistrer / Favoris
+                    Expanded(
+                      child: _buildActionButton(
+                        icon: _isSaved
+                            ? Icons.bookmark_rounded
+                            : Icons.bookmark_border_rounded,
+                        iconColor: _isSaved ? BkoTheme.goldAccent : textPri,
+                        label: _isSaved ? 'Enregistré' : 'Enregistrer',
+                        onTap: _toggleSave,
+                      ),
                     ),
 
-                  // Enregistrer / Favoris
-                  _buildActionButton(
-                    icon: _isSaved
-                        ? Icons.bookmark_rounded
-                        : Icons.bookmark_border_rounded,
-                    iconColor: _isSaved ? BkoTheme.goldAccent : textPri,
-                    label: _isSaved ? 'Enregistré' : 'Enregistrer',
-                    onTap: _toggleSave,
-                  ),
+                    // Ajouter à une playlist
+                    Expanded(
+                      child: _buildActionButton(
+                        icon: Icons.playlist_add_rounded,
+                        iconColor: textPri,
+                        label: 'Playlist',
+                        onTap: () {
+                          if (_episode != null) {
+                            PlaylistPickerSheet.show(context, _episode!);
+                          }
+                        },
+                      ),
+                    ),
 
-                  // Ajouter à une playlist
-                  _buildActionButton(
-                    icon: Icons.playlist_add_rounded,
-                    iconColor: textPri,
-                    label: 'Playlist',
-                    onTap: () {
-                      if (_episode != null) {
-                        PlaylistPickerSheet.show(context, _episode!);
-                      }
-                    },
-                  ),
-
-                  // Plus (...)
-                  _buildActionButton(
-                    icon: Icons.more_horiz_rounded,
-                    iconColor: textPri,
-                    label: 'Plus',
-                    onTap: _openMoreActions,
-                  ),
-                ],
-              ),
+                    // Plus (...)
+                    Expanded(
+                      child: _buildActionButton(
+                        icon: Icons.more_horiz_rounded,
+                        iconColor: textPri,
+                        label: 'Plus',
+                        onTap: _openMoreActions,
+                      ),
+                    ),
+                  ],
+                ),
             ),
 
             const SizedBox(height: 18),
@@ -999,12 +1097,16 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Commentaires & discussion',
-                  style: BkoTheme.fontLato(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
-                      color: textPri),
+                Expanded(
+                  child: Text(
+                    'Commentaires & discussion',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: BkoTheme.fontLato(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        color: textPri),
+                  ),
                 ),
                 TextButton.icon(
                   onPressed: _openComments,
@@ -1134,8 +1236,8 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
         scaleFactor: 0.92,
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minWidth: 64, minHeight: 48),
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1143,6 +1245,8 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
               const SizedBox(height: 4),
               Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: BkoTheme.fontLato(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,

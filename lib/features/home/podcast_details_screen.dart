@@ -14,6 +14,7 @@ import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/bko_toast.dart';
 import '../../core/widgets/equalizer_loader.dart';
+import '../../core/widgets/netflix_detail_sheet.dart';
 import '../../core/widgets/skeleton_loaders.dart';
 import '../shell/shell_providers.dart';
 import '../auth/auth_controller.dart';
@@ -357,7 +358,11 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
       return Scaffold(
         backgroundColor: bgSurf,
         appBar: AppBar(
-        actions: const [AppHeaderActions()],
+          actions: const [
+            AppHeaderActions(),
+            NetflixSheetCloseButton(),
+            SizedBox(width: 4),
+          ],
           backgroundColor: bgSurf,
           elevation: 0,
           leading: const AppBackButton(size: 18),
@@ -473,13 +478,15 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
               fontSize: 16, fontWeight: FontWeight.w900, color: textPri),
         ),
         actions: [
-          const AppHeaderActions(),
           IconButton(
+            tooltip: 'Partager',
             icon: Icon(IconsaxPlusLinear.share, color: textPri, size: 20),
             onPressed: () {
               BkoHaptics.select();
             },
           ),
+          const NetflixSheetCloseButton(),
+          const SizedBox(width: 4),
         ],
       ),
       body: NotificationListener<ScrollNotification>(
@@ -493,6 +500,7 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
         },
         child: CustomScrollView(
           controller: _pageScrollController,
+          physics: const ClampingScrollPhysics(),
           slivers: [
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),

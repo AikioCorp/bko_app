@@ -109,18 +109,34 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
     await _performFetch(isInitial: true);
   }
 
-  Future<void> refresh({bool silent = false}) async {
-    if (_inFlightFetch != null) return _inFlightFetch!;
-    _inFlightFetch = _performFetch(isInitial: false, silent: silent);
+  Future<void> refresh({
+    bool silent = false,
+    bool forceFresh = false,
+    int? sessionSeed,
+  }) async {
+    if (!forceFresh && _inFlightFetch != null) return _inFlightFetch!;
+    final future = _performFetch(
+      isInitial: false,
+      silent: silent,
+      forceFresh: forceFresh,
+      sessionSeed: sessionSeed,
+    );
+    _inFlightFetch = future;
     try {
-      await _inFlightFetch;
+      await future;
     } finally {
-      _inFlightFetch = null;
+      if (identical(_inFlightFetch, future)) {
+        _inFlightFetch = null;
+      }
     }
   }
 
-  Future<void> _performFetch(
-      {required bool isInitial, bool silent = false}) async {
+  Future<void> _performFetch({
+    required bool isInitial,
+    bool silent = false,
+    bool forceFresh = false,
+    int? sessionSeed,
+  }) async {
     final int thisGeneration = ++_requestGeneration;
     final auth = ref.read(authProvider);
     final String thisAuthKey = _authKeyOf(auth);
@@ -148,22 +164,32 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
         'country': 'all',
         'category': state.selectedCategory,
         if (renewHero) 'refreshHero': '1',
+        if (forceFresh) 'refresh': '1',
+        if (sessionSeed != null) 'seed': '$sessionSeed',
+        if (forceFresh) '_t': '${DateTime.now().millisecondsSinceEpoch}',
         if (renewHero && previousIds.isNotEmpty) 'previousHeroIds': previousIds,
       }).toString();
 
       final homeDataRes = await BkoApi.get(
         homeUrl,
         token: auth.isAuthenticated ? auth.token : null,
+        bypassCache: forceFresh,
       );
-      final categoriesRes = await BkoApi.get('/categories');
+      final categoriesRes = await BkoApi.get(
+        '/categories',
+        bypassCache: forceFresh,
+      );
 
       List<dynamic> history = [];
       if (auth.isAuthenticated &&
           auth.token != null &&
           auth.token!.isNotEmpty) {
         try {
-          final h =
-              await BkoApi.get('/me/continue-listening', token: auth.token);
+          final h = await BkoApi.get(
+            '/me/continue-listening',
+            token: auth.token,
+            bypassCache: forceFresh,
+          );
           history = _asList(h);
         } catch (_) {}
       }
@@ -204,11 +230,13 @@ class HomeDataNotifier extends StateNotifier<HomeDataState> {
         historyData: history,
         feedItems: initialFeedItems,
         nextCursor: nextCursor,
+        clearCursor: nextCursor == null,
         hasMore: hasMore,
         isLoading: false,
         isRefreshing: false,
         lastFetched: DateTime.now(),
         clearError: true,
+        clearFeedError: true,
       );
     } catch (e) {
       if (thisGeneration != _requestGeneration ||

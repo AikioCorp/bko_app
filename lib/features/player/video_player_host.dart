@@ -195,7 +195,14 @@ class _VideoPlayerSurfaceState extends ConsumerState<_VideoPlayerSurface> {
     final active = ref.watch(activeEpisodeProvider);
     final full = ref.watch(isFullPlayerOpenProvider);
     final pip = ref.watch(nativeVideoPipProvider);
-    final visible = active.hasActiveEpisode && active.mode == 'VIDEO';
+    final inlineVideoEpisodeId = ref.watch(inlineVideoEpisodeIdProvider);
+    final isHandledInline = !full &&
+        !pip &&
+        inlineVideoEpisodeId != null &&
+        inlineVideoEpisodeId.isNotEmpty &&
+        inlineVideoEpisodeId == active.episodeId;
+    final visible =
+        active.hasActiveEpisode && active.mode == 'VIDEO' && !isHandledInline;
     final size = MediaQuery.sizeOf(context);
     final padding = MediaQuery.paddingOf(context);
     final youtube = YoutubeUrlParser.tryParseVideoId(active.videoUrl) != null;
@@ -260,21 +267,13 @@ class _VideoPlayerSurfaceState extends ConsumerState<_VideoPlayerSurface> {
               child: RepaintBoundary(
                 key: const ValueKey('video-player-repaint'),
                 child: Container(
+                  key: const Key('video_player_host_surface'),
                   decoration: BoxDecoration(
                     color: BkoTheme.getBgSurfaceElevated(context),
                     borderRadius: BorderRadius.circular(pip ? 0 : 20),
                     border: full || pip
                         ? null
                         : Border.all(color: glassBorder, width: 1.2),
-                    boxShadow: full || pip
-                        ? null
-                        : [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.42),
-                              blurRadius: 24,
-                              offset: const Offset(0, 10),
-                            ),
-                          ],
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(pip ? 0 : 20),
@@ -307,6 +306,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<_VideoPlayerSurface> {
                               ),
                             ),
                           Expanded(
+                            key: const ValueKey('video-player-expanded-slot'),
                             child: Stack(fit: StackFit.expand, children: [
                               BkoYoutubePlayerWidget(
                                 key: ValueKey(active.videoUrl),
@@ -325,6 +325,44 @@ class _VideoPlayerSurfaceState extends ConsumerState<_VideoPlayerSurface> {
                                 onEnded: notifier.onVideoEnded,
                                 onPlaybackError: notifier.onVideoError,
                               ),
+                              if (!full && !pip)
+                                Positioned(
+                                  top: 8,
+                                  right: 8,
+                                  child: Tooltip(
+                                    message: 'Fermer',
+                                    child: Semantics(
+                                      button: true,
+                                      label: 'Fermer le lecteur vidéo',
+                                      child: Material(
+                                        key: const Key(
+                                            'floating_video_close_button'),
+                                        color: BkoTheme.mediaScrim
+                                            .withValues(alpha: 0.78),
+                                        shape: CircleBorder(
+                                          side: BorderSide(
+                                            color: BkoTheme.onMedia
+                                                .withValues(alpha: 0.22),
+                                            width: 1,
+                                          ),
+                                        ),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: InkWell(
+                                          onTap: notifier.stopAndClear,
+                                          child: const SizedBox(
+                                            width: 32,
+                                            height: 32,
+                                            child: Icon(
+                                              IconsaxPlusLinear.close_circle,
+                                              size: 18,
+                                              color: BkoTheme.onMedia,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               if (full && !pip)
                                 Positioned(
                                     top: 0,
@@ -434,7 +472,7 @@ class _VideoPlayerSurfaceState extends ConsumerState<_VideoPlayerSurface> {
                                       tooltip:
                                           active.isPlaying ? 'Pause' : 'Lire',
                                       backgroundColor: accent,
-                                      foregroundColor: const Color(0xFF0B0B0B),
+                                      foregroundColor: BkoTheme.onBrand,
                                       icon: active.isPlaying
                                           ? IconsaxPlusBold.pause
                                           : IconsaxPlusBold.play,
@@ -462,19 +500,6 @@ class _VideoPlayerSurfaceState extends ConsumerState<_VideoPlayerSurface> {
                                           FullAudioPlayerSheet.show(navContext);
                                         }
                                       },
-                                    ),
-                                    const SizedBox(width: 6),
-                                    _FloatingActionIconButton(
-                                      tooltip: 'Fermer',
-                                      backgroundColor:
-                                          BkoTheme.getBgSurfaceElevated(
-                                              context),
-                                      foregroundColor:
-                                          BkoTheme.getTextSecondary(context),
-                                      icon: IconsaxPlusLinear.close_circle,
-                                      size: 32,
-                                      iconSize: 17,
-                                      onPressed: notifier.stopAndClear,
                                     ),
                                   ],
                                 ),

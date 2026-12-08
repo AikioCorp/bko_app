@@ -1222,18 +1222,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           Builder(
             builder: (context) {
               final access = ref.watch(adminAccessProvider).value;
-              final canManageAccounts = hasAdminPermission(access, 'users.view') ||
-                  hasAdminPermission(access, 'users.create') ||
-                  hasAdminPermission(access, 'users.edit');
-              if (!canManageAccounts) return const SizedBox.shrink();
+              if (!hasAnyAdminAccess(access)) return const SizedBox.shrink();
               return Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: _buildFooterButton(
                   context,
-                  title: 'Gestion des comptes (Équipe)',
-                  icon: IconsaxPlusLinear.user_edit,
-                  accentColor: Theme.of(context).colorScheme.primary,
-                  onTap: () => context.push('/admin/users'),
+                  title: 'Tableau de bord Admin',
+                  icon: IconsaxPlusLinear.chart_2,
+                  accentColor: BkoTheme.getAccent(context),
+                  onTap: () => context.push('/admin'),
                 ),
               );
             },

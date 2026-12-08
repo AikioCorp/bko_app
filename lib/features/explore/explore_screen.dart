@@ -16,6 +16,8 @@ import '../auth/auth_controller.dart';
 import '../home/widgets/episode_list_item.dart';
 import '../shell/app_shell.dart';
 import '../shell/shell_providers.dart';
+import 'explore_favorites_provider.dart';
+import 'explore_tiles_config.dart';
 
 class ExploreScreen extends ConsumerStatefulWidget {
   final String? initialQuery;
@@ -381,35 +383,23 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     return code.toUpperCase();
   }
 
-  String _normalizeForMatch(String input) {
-    return input
-        .toLowerCase()
-        .replaceAll(RegExp(r'[àáâãäå]'), 'a')
-        .replaceAll(RegExp(r'[èéêë]'), 'e')
-        .replaceAll(RegExp(r'[ìíîï]'), 'i')
-        .replaceAll(RegExp(r'[òóôõö]'), 'o')
-        .replaceAll(RegExp(r'[ùúûü]'), 'u')
-        .replaceAll('ç', 'c');
-  }
-
-  String _resolveCategorySlug(List<String> keywords, String fallbackSlug) {
-    for (final cat in _categories.whereType<Map>()) {
-      final slug = '${cat['slug'] ?? ''}'.trim();
-      final name = _normalizeForMatch('${cat['name'] ?? ''}');
-      final normSlug = _normalizeForMatch(slug);
-      if (slug.isEmpty) continue;
-      for (final kw in keywords) {
-        if (normSlug.contains(kw) || name.contains(kw)) {
-          return slug;
-        }
-      }
-    }
-    return fallbackSlug;
-  }
-
-  void _applyBrowseTile(_ExploreTile tile) {
+  void _applyBrowseTile(ExploreTileDescriptor tile) {
     BkoHaptics.light();
     FocusManager.instance.primaryFocus?.unfocus();
+    if (tile.isCategory) {
+      context.push(
+        '/explore/category/${Uri.encodeComponent(tile.categorySlug!)}',
+        extra: tile,
+      );
+      return;
+    }
+    if (tile.isLanguage) {
+      context.push(
+        '/explore/language/${Uri.encodeComponent(tile.langCode!)}',
+        extra: tile,
+      );
+      return;
+    }
     setState(() {
       _browseExplicitlyExited = true;
       _query = '';
@@ -424,115 +414,11 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     _fetchCatalog(reset: true);
   }
 
-  List<_ExploreTile> _buildExploreTiles() {
-    final curated = <_ExploreTile>[
-      const _ExploreTile(
-        title: 'Classements',
-        icon: IconsaxPlusBold.crown_1,
-        startColor: Color(0xFFD97706),
-        endColor: Color(0xFF92400E),
-        sortOrder: 'popular',
-      ),
-      const _ExploreTile(
-        title: 'Vidéo',
-        icon: IconsaxPlusBold.video_play,
-        startColor: Color(0xFFE11D48),
-        endColor: Color(0xFF9F1239),
-        videoOnly: true,
-      ),
-      _ExploreTile(
-        title: 'Actualité & Médias',
-        icon: IconsaxPlusBold.global,
-        startColor: const Color(0xFFDC2626),
-        endColor: const Color(0xFF991B1B),
-        categorySlug: _resolveCategorySlug(
-            ['actualit', 'media', 'news', 'info'], 'actualite-medias'),
-      ),
-      _ExploreTile(
-        title: 'Business',
-        icon: IconsaxPlusBold.briefcase,
-        startColor: const Color(0xFF059669),
-        endColor: const Color(0xFF065F46),
-        categorySlug: _resolveCategorySlug(
-            ['business', 'econom', 'entrepren', 'finance'], 'business'),
-      ),
-      _ExploreTile(
-        title: 'Culture & Société',
-        icon: IconsaxPlusBold.music_filter,
-        startColor: const Color(0xFF7C3AED),
-        endColor: const Color(0xFF4C1D95),
-        categorySlug: _resolveCategorySlug(
-            ['culture', 'societ', 'art'], 'culture-societe'),
-      ),
-      _ExploreTile(
-        title: 'Éducation',
-        icon: IconsaxPlusBold.book_1,
-        startColor: const Color(0xFF2563EB),
-        endColor: const Color(0xFF1E3A8A),
-        categorySlug: _resolveCategorySlug(
-            ['educat', 'savoir', 'format', 'science'], 'education'),
-      ),
-      _ExploreTile(
-        title: 'Sport',
-        icon: IconsaxPlusBold.cup,
-        startColor: const Color(0xFFEA580C),
-        endColor: const Color(0xFF9A3412),
-        categorySlug: _resolveCategorySlug(['sport', 'foot'], 'sport'),
-      ),
-      const _ExploreTile(
-        title: 'Bamanakan',
-        icon: IconsaxPlusBold.translate,
-        startColor: Color(0xFFB45309),
-        endColor: Color(0xFF78350F),
-        langCode: 'bm',
-      ),
-      const _ExploreTile(
-        title: 'Français',
-        icon: IconsaxPlusBold.message_text_1,
-        startColor: Color(0xFF4F46E5),
-        endColor: Color(0xFF312E81),
-        langCode: 'fr',
-      ),
-      const _ExploreTile(
-        title: 'English',
-        icon: IconsaxPlusBold.language_square,
-        startColor: Color(0xFF0D9488),
-        endColor: Color(0xFF115E59),
-        langCode: 'en',
-      ),
-    ];
-
-    final coveredSlugs = curated
-        .map((t) => t.categorySlug)
-        .whereType<String>()
-        .map((s) => s.toLowerCase())
-        .toSet();
-    const extraPalettes = [
-      (Color(0xFF0891B2), Color(0xFF155E75), IconsaxPlusBold.discover_1),
-      (Color(0xFFC026D3), Color(0xFF701A75), IconsaxPlusBold.microphone_2),
-      (Color(0xFF16A34A), Color(0xFF14532D), IconsaxPlusBold.headphone),
-      (Color(0xFF9333EA), Color(0xFF581C87), IconsaxPlusBold.radio),
-    ];
-
-    var extraIdx = 0;
-    for (final cat in _categories.whereType<Map>()) {
-      final slug = '${cat['slug'] ?? ''}'.trim();
-      final name = decodeHtmlEntities(cat['name']).trim();
-      if (slug.isEmpty || name.isEmpty) continue;
-      if (coveredSlugs.contains(slug.toLowerCase())) continue;
-      coveredSlugs.add(slug.toLowerCase());
-      final palette = extraPalettes[extraIdx % extraPalettes.length];
-      extraIdx++;
-      curated.add(_ExploreTile(
-        title: name,
-        icon: palette.$3,
-        startColor: palette.$1,
-        endColor: palette.$2,
-        categorySlug: slug,
-      ));
-    }
-
-    return curated;
+  List<ExploreTileDescriptor> _buildExploreTiles() {
+    return buildExploreTiles(
+      categories: _categories,
+      languages: _languages,
+    );
   }
 
   @override
@@ -830,6 +716,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
 
   Widget _buildBrowseGrid(Color textPri) {
     final tiles = _buildExploreTiles();
+    final favorites = ref.watch(exploreFavoritesProvider);
     return CustomScrollView(
       key: const Key('explore_category_tiles_grid'),
       physics: const AlwaysScrollableScrollPhysics(),
@@ -860,60 +747,90 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             delegate: SliverChildBuilderDelegate(
               (context, index) {
                 final tile = tiles[index];
+                final isFav = favorites.contains(tile.favoriteKey);
+                final tileCard = ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [tile.startColor, tile.endColor],
+                      ),
+                    ),
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          right: -8,
+                          bottom: -10,
+                          child: Transform.rotate(
+                            angle: 0.22,
+                            child: Icon(
+                              tile.icon,
+                              size: 66,
+                              color: BkoTheme.onMedia.withValues(alpha: 0.22),
+                            ),
+                          ),
+                        ),
+                        if (isFav)
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                color: BkoTheme.mediaScrim
+                                    .withValues(alpha: 0.38),
+                                shape: BoxShape.circle,
+                              ),
+                              alignment: Alignment.center,
+                              child: const Icon(
+                                IconsaxPlusBold.star_1,
+                                size: 13,
+                                color: BkoTheme.goldAccent,
+                              ),
+                            ),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Align(
+                            alignment: Alignment.bottomLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 26),
+                              child: Text(
+                                tile.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: BkoTheme.fontPoppins(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.15,
+                                  color: BkoTheme.onMedia,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+
                 return Semantics(
                   button: true,
                   label: tile.title,
                   child: BkoBounceable(
                     onTap: () => _applyBrowseTile(tile),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [tile.startColor, tile.endColor],
-                          ),
-                        ),
-                        child: Stack(
-                          children: [
-                            Positioned(
-                              right: -8,
-                              bottom: -10,
-                              child: Transform.rotate(
-                                angle: 0.22,
-                                child: Icon(
-                                  tile.icon,
-                                  size: 66,
-                                  color: BkoTheme.onMedia
-                                      .withValues(alpha: 0.22),
-                                ),
-                              ),
+                    child: (tile.isCategory || tile.isLanguage)
+                        ? Hero(
+                            tag: tile.heroTag,
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: tileCard,
                             ),
-                            Padding(
-                              padding: const EdgeInsets.all(14),
-                              child: Align(
-                                alignment: Alignment.bottomLeft,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(right: 26),
-                                  child: Text(
-                                    tile.title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: BkoTheme.fontPoppins(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w800,
-                                      height: 1.15,
-                                      color: BkoTheme.onMedia,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+                          )
+                        : tileCard,
                   ),
                 );
               },
@@ -1319,26 +1236,4 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       ),
     );
   }
-}
-
-class _ExploreTile {
-  final String title;
-  final IconData icon;
-  final Color startColor;
-  final Color endColor;
-  final String? categorySlug;
-  final String? langCode;
-  final String? sortOrder;
-  final bool videoOnly;
-
-  const _ExploreTile({
-    required this.title,
-    required this.icon,
-    required this.startColor,
-    required this.endColor,
-    this.categorySlug,
-    this.langCode,
-    this.sortOrder,
-    this.videoOnly = false,
-  });
 }

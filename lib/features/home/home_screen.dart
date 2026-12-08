@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import '../../core/widgets/episode_publication_label.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -74,6 +75,124 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return List<dynamic>.from(value['data'] as List);
     }
     return [];
+  }
+
+  Future<void> _handleRefresh() async {
+    BkoHaptics.light();
+    final currentSeed = ref.read(recommendationSessionSeedProvider);
+    final nextSeed = nextRecommendationSessionSeed(currentSeed);
+    ref.read(recommendationSessionSeedProvider.notifier).state = nextSeed;
+    ref.read(homeRefreshNonceProvider.notifier).state++;
+
+    ref.invalidate(trendingRecommendationsProvider);
+    ref.invalidate(forYouRecommendationsProvider);
+    ref.invalidate(recommendationShelvesProvider);
+
+    await Future.wait([
+      ref.read(homeDataProvider.notifier).refresh(
+            forceFresh: true,
+            sessionSeed: nextSeed,
+          ),
+      ref
+          .read(trendingRecommendationsProvider.future)
+          .catchError((_) => <Map<String, dynamic>>[]),
+      ref
+          .read(forYouRecommendationsProvider.future)
+          .catchError((_) => <Map<String, dynamic>>[]),
+      ref
+          .read(recommendationShelvesProvider.future)
+          .catchError((_) => <Map<String, dynamic>>[]),
+    ]);
+
+    if (mounted) {
+      BkoHaptics.select();
+    }
+  }
+
+  bool _isNewAdditionsSection(Map section) {
+    final id = '${section['id'] ?? ''}'.trim().toLowerCase();
+    final slug = '${section['slug'] ?? ''}'.trim().toLowerCase();
+    final title = '${section['title'] ?? ''}'.trim().toLowerCase();
+    final key = '$id $slug';
+
+    if (id == 'new' ||
+        slug == 'latest-episodes' ||
+        slug == 'new-episodes' ||
+        slug == 'nouveaux-episodes' ||
+        slug == 'new-additions' ||
+        slug == 'nouveaux-ajouts' ||
+        slug == 'nouveautes' ||
+        slug == 'new-shows' ||
+        slug == 'new-podcasts' ||
+        slug == 'nouvelles-emissions' ||
+        slug == 'latest-podcasts' ||
+        slug == 'recent-podcasts') {
+      return true;
+    }
+
+    if (key.contains('nouvea') ||
+        key.contains('ajout') ||
+        slug.startsWith('new-') ||
+        slug.startsWith('latest-')) {
+      return true;
+    }
+
+    return title.contains('nouveaux ajouts') ||
+        title.contains('nouvel ajout') ||
+        title.contains('nouveauté') ||
+        title.contains('nouveaute') ||
+        title.contains('nouvelles émissions') ||
+        title.contains('nouvelles emissions') ||
+        title.contains('nouveaux épisodes') ||
+        title.contains('nouveaux episodes') ||
+        title.contains('derniers ajouts') ||
+        title.contains('récemment ajout') ||
+        title.contains('recemment ajout');
+  }
+
+  List<T> _renewDiscoveryOrder<T>(
+    List<T> items, {
+    required int sessionSeed,
+    required int refreshNonce,
+    int salt = 0,
+  }) {
+    if (refreshNonce <= 0 || items.length <= 1) return items;
+    final copy = List<T>.from(items);
+    final firstBefore = copy.first;
+    final rng = math.Random(
+      (sessionSeed * 31 + refreshNonce * 7919 + salt * 997) & 0x7fffffff,
+    );
+    for (var i = copy.length - 1; i > 0; i--) {
+      final j = rng.nextInt(i + 1);
+      final tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    if (identical(copy.first, firstBefore) && copy.length > 1) {
+      final moved = copy.removeAt(0);
+      copy.add(moved);
+    }
+    return copy;
+  }
+
+  Map<String, dynamic> _renewSectionItems(
+    Map<String, dynamic> section, {
+    required int sessionSeed,
+    required int refreshNonce,
+    int salt = 0,
+  }) {
+    if (refreshNonce <= 0 || _isNewAdditionsSection(section)) return section;
+    final rawItems = _asList(section['items']);
+    if (rawItems.length <= 1) return section;
+    return {
+      ...section,
+      'items': _renewDiscoveryOrder(
+        rawItems,
+        sessionSeed: sessionSeed,
+        refreshNonce: refreshNonce,
+        salt: salt + '${section['slug'] ?? section['id'] ?? section['title']}'.hashCode,
+      ),
+    };
   }
 
   Future<void> _triggerPlayEpisode(Map<String, dynamic> ep,
@@ -709,16 +828,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final matchingHero = isPersonalizedMode && personalized.isNotEmpty
         ? personalized.map((item) => {'episode': _episode(item)}).toList()
         : heroSlides.where(_matchesEpisode).toList();
-    final filteredHero = matchingHero.isNotEmpty
+    final baseHero = matchingHero.isNotEmpty
         ? matchingHero
         : feedEpisodes
             .take(4)
             .map((item) => {'episode': _episode(item)})
             .toList();
+    final sessionSeed = ref.watch(recommendationSessionSeedProvider);
+    final refreshNonce = ref.watch(homeRefreshNonceProvider);
+    final filteredHero = _renewDiscoveryOrder(
+      baseHero,
+      sessionSeed: sessionSeed,
+      refreshNonce: refreshNonce,
+      salt: 11,
+    );
     final heroTitle = isPersonalizedMode ? 'Pour toi' : 'À la une';
     final showResumeSection =
         isAuthenticated && resumeItems.isNotEmpty && _filterMode != 'SHOWS';
-    final sessionSeed = ref.watch(recommendationSessionSeedProvider);
     final quickShows = _collectQuickShows(
       excludedResumeItems: showResumeSection ? resumeItems : const [],
       local: local,
@@ -727,7 +853,105 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       personalizedEpisodes: personalized,
       episodeCandidates: candidates,
       sessionSeed: sessionSeed,
+      refreshNonce: refreshNonce,
     );
+
+    // Extraire les sections « Nouveaux ajouts / Nouveautés » (émissions & épisodes)
+    // pour les remonter tout en haut de l'accueil, juste après la grille rapide et « Reprendre ».
+    final newShowSections = <Map<String, dynamic>>[];
+    final remainingShowSections = <Map<String, dynamic>>[];
+    for (final s in showSections) {
+      if (_isNewAdditionsSection(s)) {
+        newShowSections.add(s);
+      } else {
+        remainingShowSections.add(s);
+      }
+    }
+
+    final latestPodcastsRaw = _asList(
+      data['latestPodcasts'] ?? data['newPodcasts'] ?? data['recentPodcasts'],
+    );
+    if (newShowSections.isEmpty && latestPodcastsRaw.isNotEmpty) {
+      final normalizedPodcasts = latestPodcastsRaw
+          .whereType<Map>()
+          .map((p) => p['podcast'] is Map
+              ? Map<String, dynamic>.from(p)
+              : {'podcast': Map<String, dynamic>.from(p)})
+          .where((item) => local.allows(item))
+          .toList();
+      if (normalizedPodcasts.isNotEmpty) {
+        newShowSections.add({
+          'id': 'new-additions',
+          'slug': 'nouveaux-ajouts',
+          'title': 'Nouveaux ajouts',
+          'type': 'PODCAST_ROW',
+          'items': normalizedPodcasts,
+        });
+      }
+    }
+
+    final newEpisodeSections = <Map<String, dynamic>>[];
+    final remainingEpisodeSections = <Map<String, dynamic>>[];
+    for (final s in episodeSections) {
+      if (_isNewAdditionsSection(s)) {
+        newEpisodeSections.add(s);
+      } else {
+        remainingEpisodeSections.add(s);
+      }
+    }
+    if (newEpisodeSections.isEmpty && latestEpisodes.isNotEmpty) {
+      newEpisodeSections.add({
+        'id': 'latest-episodes',
+        'slug': 'latest-episodes',
+        'title': 'Nouveaux épisodes',
+        'type': 'EPISODE_ROW',
+        'items': latestEpisodes,
+      });
+    }
+
+    final promotedDynamicNewSections = <Map<String, dynamic>>[];
+    final remainingDynamicShelves = <Map<String, dynamic>>[];
+    for (final shelf in dynamicRecommendationShelves) {
+      if (_isNewAdditionsSection(shelf)) {
+        promotedDynamicNewSections.add(shelf);
+      } else {
+        remainingDynamicShelves.add(shelf);
+      }
+    }
+
+    final topNewSections = <Map<String, dynamic>>[
+      ...newShowSections,
+      ...newEpisodeSections,
+      ...promotedDynamicNewSections,
+    ];
+
+    final refreshedEpisodeSections = [
+      for (var i = 0; i < remainingEpisodeSections.length; i++)
+        _renewSectionItems(
+          remainingEpisodeSections[i],
+          sessionSeed: sessionSeed,
+          refreshNonce: refreshNonce,
+          salt: 100 + i,
+        ),
+    ];
+    final refreshedDynamicShelves = [
+      for (var i = 0; i < remainingDynamicShelves.length; i++)
+        _renewSectionItems(
+          remainingDynamicShelves[i],
+          sessionSeed: sessionSeed,
+          refreshNonce: refreshNonce,
+          salt: 200 + i,
+        ),
+    ];
+    final refreshedShowSections = [
+      for (var i = 0; i < remainingShowSections.length; i++)
+        _renewSectionItems(
+          remainingShowSections[i],
+          sessionSeed: sessionSeed,
+          refreshNonce: refreshNonce,
+          salt: 300 + i,
+        ),
+    ];
 
     return Scaffold(
       backgroundColor: BkoTheme.getBgObsidian(context),
@@ -792,17 +1016,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 return false;
               },
               child: RefreshIndicator(
+                key: const Key('home_refresh_indicator'),
                 color: BkoTheme.goldAccent,
-                onRefresh: () async {
-                  BkoHaptics.light();
-                  ref.read(recommendationSessionSeedProvider.notifier).state++;
-                  await ref.read(homeDataProvider.notifier).refresh();
-                  ref.invalidate(trendingRecommendationsProvider);
-                  ref.invalidate(forYouRecommendationsProvider);
-                  ref.invalidate(recommendationShelvesProvider);
-                  BkoHaptics.select();
-                },
+                onRefresh: _handleRefresh,
                 child: SingleChildScrollView(
+                  key: const Key('home_scroll_view'),
                   controller: _scrollController,
                   physics: const AlwaysScrollableScrollPhysics(),
                   child: Column(
@@ -865,13 +1083,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 ? null
                                 : _sectionDedicatedDestination(
                                     resumeSections.first, 'EPISODE_ROW')),
+                      // Nouveautés / Nouveaux ajouts (émissions et épisodes récents)
+                      // remontés tout en haut de l'accueil pour être visibles immédiatement.
+                      if (topNewSections.isNotEmpty)
+                        Column(
+                          key: const Key('home_new_additions_section'),
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: topNewSections.map(_buildShelf).toList(),
+                        ),
                       if (filteredHero.isNotEmpty &&
                           _filterMode != 'SHOWS') ...[
                         _sectionHeading(heroTitle, null),
                         const SizedBox(height: 8),
                         HeroBannerSlider(
-                            slides: filteredHero,
-                            onPlay: (ep) => _triggerPlayEpisode(ep)),
+                          slides: filteredHero,
+                          refreshToken: refreshNonce,
+                          onPlay: (ep) => _triggerPlayEpisode(ep),
+                          onOpen: (slide) {
+                            final ep = slide['episode'] is Map
+                                ? Map<String, dynamic>.from(
+                                    slide['episode'] as Map)
+                                : slide;
+                            ref.read(localDiscoveryProvider).record(ep);
+                            final route =
+                                HeroBannerSlider.resolveDetailRoute(slide);
+                            if (route != null && route.isNotEmpty) {
+                              context.push(route);
+                            }
+                          },
+                        ),
                         const SizedBox(height: 20),
                       ],
                       if (_filterMode != 'SHOWS' &&
@@ -883,44 +1123,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           'type': 'EPISODE_ROW',
                           'items': related,
                         }),
-                      if (_filterMode != 'SHOWS') ...[
-                        if (!isPersonalizedMode) ...[
-                          ...episodeSections.map(_buildShelf),
-                          if (latestEpisodes.isNotEmpty &&
-                              !episodeSections.any((s) =>
-                                  s['title'] == 'Nouveaux épisodes' ||
-                                  s['slug'] == 'latest-episodes'))
-                            _buildShelf({
-                              'title': 'Nouveaux épisodes',
-                              'type': 'EPISODE_ROW',
-                              'items': latestEpisodes,
-                            }),
-                        ] else ...[
-                          if (latestEpisodes.isNotEmpty &&
-                              !episodeSections.any((s) =>
-                                  s['title'] == 'Nouveaux épisodes' ||
-                                  s['slug'] == 'latest-episodes'))
-                            _buildShelf({
-                              'title': 'Nouveaux épisodes',
-                              'type': 'EPISODE_ROW',
-                              'items': latestEpisodes,
-                            }),
-                          ...episodeSections.map(_buildShelf),
-                        ],
-                      ],
+                      if (_filterMode != 'SHOWS')
+                        ...refreshedEpisodeSections.map(_buildShelf),
                       // Rangées dynamiques intelligentes (Parce que tu as écouté…,
                       // Les auditeurs écoutent aussi…, Selon le moment) en complément
                       // des sections existantes, toujours AU-DESSUS du flux infini.
-                      if (dynamicRecommendationShelves.isNotEmpty)
-                        ...dynamicRecommendationShelves.map(_buildShelf),
+                      if (refreshedDynamicShelves.isNotEmpty)
+                        ...refreshedDynamicShelves.map(_buildShelf),
 
                       // Émissions placées AU-DESSUS du flux infini pour rester toujours accessibles.
                       if (_filterMode == 'ALL' || _filterMode == 'SHOWS')
                         ...(_filterMode == 'SHOWS'
-                                ? showSections
-                                : showSections.take(1))
+                                ? refreshedShowSections
+                                : refreshedShowSections.take(1))
                             .map(_buildShelf),
-                      if (_filterMode == 'SHOWS' && showSections.isEmpty)
+                      if (_filterMode == 'SHOWS' &&
+                          showSections.isEmpty &&
+                          newShowSections.isEmpty)
                         Padding(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 20, vertical: 24),
@@ -1445,6 +1664,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required List<Map<String, dynamic>> personalizedEpisodes,
     required List<dynamic> episodeCandidates,
     required int sessionSeed,
+    int refreshNonce = 0,
   }) {
     final excludedKeys = <String>{};
     void excludeValue(dynamic raw) {
@@ -1520,7 +1740,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     while (step > 1 && gcd(step, pool.length) != 1) {
       step--;
     }
-    final offset = (sessionSeed.abs() * step) % pool.length;
+    final offset =
+        ((sessionSeed.abs() * step) + refreshNonce) % pool.length;
     final rotated = offset == 0
         ? pool
         : [...pool.sublist(offset), ...pool.sublist(0, offset)];

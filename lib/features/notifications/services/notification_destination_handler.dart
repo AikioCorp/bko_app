@@ -219,6 +219,7 @@ class NotificationDestinationHandler {
         basePath == '/taste-onboarding' ||
         basePath == '/studio-tarifs' ||
         basePath == '/support' ||
+        basePath == '/admin' ||
         basePath == '/admin/users' ||
         basePath == '/studio') {
       return true;

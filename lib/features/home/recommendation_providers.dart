@@ -6,11 +6,26 @@ import '../auth/auth_controller.dart';
 // Independent from /home: a slow or unavailable recommendation service must
 // never hold up the catalogue. The screen uses its local ranking until ready.
 
-/// Graine de session générée au démarrage et incrémentée au pull-to-refresh
+/// Génère une nouvelle graine de session strictement différente de [current]
+/// pour garantir un renouvellement réel à chaque pull-to-refresh.
+int nextRecommendationSessionSeed(int current) {
+  final now = DateTime.now().microsecondsSinceEpoch;
+  final candidate =
+      (((now ^ (current * 2654435761)) & 0x7fffffff) % 899999) + 100000;
+  if (candidate != current) return candidate;
+  return current >= 999999 ? 100000 : current + 1;
+}
+
+/// Graine de session générée au démarrage et régénérée au pull-to-refresh
 /// pour faire varier les rangées et recommandations à chaque visite.
 final recommendationSessionSeedProvider = StateProvider<int>((ref) {
   return (DateTime.now().millisecondsSinceEpoch % 900000) + 100000;
 });
+
+/// Compteur de pull-to-refresh explicites de l'accueil.
+/// Permet de contourner le cache HTTP/mémoire et de renouveler l'ordre
+/// des suggestions à chaque tirage vers le bas.
+final homeRefreshNonceProvider = StateProvider<int>((ref) => 0);
 
 final trendingRecommendationsProvider =
     FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
@@ -19,8 +34,18 @@ final trendingRecommendationsProvider =
         token: auth.token,
         userId: auth.user?['id']?.toString(),
       )));
+  final refreshNonce = ref.watch(homeRefreshNonceProvider);
   final token = authKey.isAuthenticated ? authKey.token : null;
-  return _fetchItems('/recommendations/trending?limit=12', token);
+  if (refreshNonce <= 0) {
+    return _fetchItems('/recommendations/trending?limit=12', token);
+  }
+  final sessionSeed = ref.watch(recommendationSessionSeedProvider);
+  final path = Uri(path: '/recommendations/trending', queryParameters: {
+    'limit': '12',
+    'seed': '$sessionSeed',
+    'refresh': '$refreshNonce',
+  }).toString();
+  return _fetchItems(path, token, bypassCache: true);
 });
 
 final forYouRecommendationsProvider =
@@ -54,16 +79,20 @@ final forYouRecommendationsProvider =
   // un faux « Pour toi » identique au catalogue générique.
   if (!hasToken && !hasLocalSignals) return [];
   final sessionSeed = ref.watch(recommendationSessionSeedProvider);
+  final refreshNonce = ref.watch(homeRefreshNonceProvider);
   return _fetchItems(
-      Uri(path: '/recommendations/for-you', queryParameters: {
-        'limit': '12',
-        'seed': '$sessionSeed',
-        if (selection.topics.isNotEmpty) 'topics': selection.topics,
-        if (selection.podcasts.isNotEmpty) 'podcastIds': selection.podcasts,
-        if (selection.recent.isNotEmpty) 'recentEpisodeIds': selection.recent,
-        if (selection.hidden.isNotEmpty) 'hiddenEpisodeIds': selection.hidden,
-      }).toString(),
-      hasToken ? authKey.token : null);
+    Uri(path: '/recommendations/for-you', queryParameters: {
+      'limit': '12',
+      'seed': '$sessionSeed',
+      if (refreshNonce > 0) 'refresh': '$refreshNonce',
+      if (selection.topics.isNotEmpty) 'topics': selection.topics,
+      if (selection.podcasts.isNotEmpty) 'podcastIds': selection.podcasts,
+      if (selection.recent.isNotEmpty) 'recentEpisodeIds': selection.recent,
+      if (selection.hidden.isNotEmpty) 'hiddenEpisodeIds': selection.hidden,
+    }).toString(),
+    hasToken ? authKey.token : null,
+    bypassCache: refreshNonce > 0,
+  );
 });
 
 /// Rangées dynamiques intelligentes (Parce que tu as écouté…, Les auditeurs
@@ -95,17 +124,23 @@ final recommendationShelvesProvider =
       authKey.token!.isNotEmpty;
 
   final sessionSeed = ref.watch(recommendationSessionSeedProvider);
+  final refreshNonce = ref.watch(homeRefreshNonceProvider);
   final path = Uri(path: '/recommendations/shelves', queryParameters: {
     'limit': '10',
     'hour': '${DateTime.now().hour}',
     'seed': '$sessionSeed',
+    if (refreshNonce > 0) 'refresh': '$refreshNonce',
     if (selection.topics.isNotEmpty) 'topics': selection.topics,
     if (selection.podcasts.isNotEmpty) 'podcastIds': selection.podcasts,
     if (selection.recent.isNotEmpty) 'recentEpisodeIds': selection.recent,
     if (selection.hidden.isNotEmpty) 'hiddenEpisodeIds': selection.hidden,
   }).toString();
 
-  return _fetchShelves(path, hasToken ? authKey.token : null);
+  return _fetchShelves(
+    path,
+    hasToken ? authKey.token : null,
+    bypassCache: refreshNonce > 0,
+  );
 });
 
 /// Récupère le prochain épisode recommandé (« À suivre ») pour l'auto-play
@@ -244,9 +279,16 @@ Map<String, dynamic> _normalizeCard(Map item) {
 }
 
 Future<List<Map<String, dynamic>>> _fetchItems(
-    String path, String? token) async {
+  String path,
+  String? token, {
+  bool bypassCache = false,
+}) async {
   try {
-    final data = await BkoApi.get(path, token: token);
+    final data = await BkoApi.get(
+      path,
+      token: token,
+      bypassCache: bypassCache,
+    );
     final items = data is Map ? data['items'] : (data is List ? data : null);
     if (items is! List) return [];
     final seen = <String>{};
@@ -268,9 +310,16 @@ Future<List<Map<String, dynamic>>> _fetchItems(
 }
 
 Future<List<Map<String, dynamic>>> _fetchShelves(
-    String path, String? token) async {
+  String path,
+  String? token, {
+  bool bypassCache = false,
+}) async {
   try {
-    final data = await BkoApi.get(path, token: token);
+    final data = await BkoApi.get(
+      path,
+      token: token,
+      bypassCache: bypassCache,
+    );
     final rawShelves = data is List
         ? data
         : (data is Map

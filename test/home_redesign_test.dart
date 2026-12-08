@@ -224,28 +224,65 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 2));
   });
-  testWidgets('recommended episode cover starts playback in one tap',
+  testWidgets(
+      'recommended episode cover opens details while listen pill starts playback',
       (tester) async {
     final audio = FakeBkoAudioHandler();
     addTearDown(audio.dispose);
     Map<String, dynamic>? played;
+    String? openedPath;
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => Scaffold(
+            body: HeroBannerSlider(
+              slides: [
+                {
+                  'episode': {
+                    ...episode(30),
+                    'slug': 'ep-30',
+                  }
+                }
+              ],
+              onPlay: (ep) => played = ep,
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/podcasts/:slug/episodes/:episodeSlug',
+          builder: (context, state) {
+            openedPath = state.uri.path;
+            return const Scaffold(body: Text('Episode Details'));
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
     await tester.pumpWidget(ProviderScope(
-        overrides: [
-          audioHandlerProvider.overrideWithValue(audio),
-        ],
-        child: MaterialApp(
-            theme: BkoTheme.lightTheme,
-            home: Scaffold(
-              body: HeroBannerSlider(
-                slides: [
-                  {'episode': episode(30)}
-                ],
-                onPlay: (ep) => played = ep,
-              ),
-            ))));
+      overrides: [
+        audioHandlerProvider.overrideWithValue(audio),
+      ],
+      child: MaterialApp.router(
+        theme: BkoTheme.lightTheme,
+        routerConfig: router,
+      ),
+    ));
     await tester.pump();
-    await tester.tap(find.byType(ClipRRect).first);
+
+    // Cliquer sur le bouton Écouter démarre la lecture sans naviguer
+    await tester.tap(find.byKey(const Key('hero_listen_pill_0')));
+    await tester.pump();
     expect(played?['id'], 'episode-30');
+    expect(openedPath, isNull);
+
+    // Cliquer sur la pochette ouvre la fiche de l'épisode et ne relance pas la lecture
+    played = null;
+    await tester.tap(find.byType(ClipRRect).first);
+    await tester.pumpAndSettle();
+    expect(played, isNull);
+    expect(openedPath, '/podcasts/conversations/episodes/ep-30');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

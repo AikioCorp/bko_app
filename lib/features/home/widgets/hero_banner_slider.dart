@@ -15,12 +15,73 @@ import '../../shell/shell_providers.dart';
 class HeroBannerSlider extends ConsumerStatefulWidget {
   final List<dynamic> slides;
   final Function(Map<String, dynamic> ep) onPlay;
+  final Function(Map<String, dynamic> slide)? onOpen;
+  final int refreshToken;
 
   const HeroBannerSlider({
     super.key,
     required this.slides,
     required this.onPlay,
+    this.onOpen,
+    this.refreshToken = 0,
   });
+
+  /// Résout la route de détail d'un slide « Pour toi » :
+  /// - vers la fiche de l'épisode (`/podcasts/:podcastSlug/episodes/:episodeSlug`)
+  ///   lorsqu'un épisode et son émission sont identifiés ;
+  /// - sinon vers la fiche de l'émission (`/podcasts/:podcastSlug`).
+  static String? resolveDetailRoute(Map slide) {
+    final rawEpisode = slide['episode'] is Map
+        ? Map<String, dynamic>.from(slide['episode'] as Map)
+        : null;
+    final rawPodcast = slide['podcast'] is Map
+        ? Map<String, dynamic>.from(slide['podcast'] as Map)
+        : null;
+
+    if (rawEpisode != null) {
+      final epPodcast = rawEpisode['podcast'] is Map
+          ? Map<String, dynamic>.from(rawEpisode['podcast'] as Map)
+          : rawPodcast;
+      final podcastSlug = (epPodcast?['slug'] ??
+              rawEpisode['podcastSlug'] ??
+              slide['podcastSlug'] ??
+              '')
+          .toString()
+          .trim();
+      final episodeSlug = (rawEpisode['slug'] ?? '').toString().trim();
+      if (podcastSlug.isNotEmpty && episodeSlug.isNotEmpty) {
+        return '/podcasts/${Uri.encodeComponent(podcastSlug)}/episodes/${Uri.encodeComponent(episodeSlug)}';
+      }
+      if (podcastSlug.isNotEmpty) {
+        return '/podcasts/${Uri.encodeComponent(podcastSlug)}';
+      }
+      return null;
+    }
+
+    if (rawPodcast != null) {
+      final podcastSlug = (rawPodcast['slug'] ?? '').toString().trim();
+      if (podcastSlug.isNotEmpty) {
+        return '/podcasts/${Uri.encodeComponent(podcastSlug)}';
+      }
+      return null;
+    }
+
+    // Slide passé directement comme map d'épisode ou d'émission
+    final nestedPodcast = slide['podcast'] is Map ? slide['podcast'] as Map : null;
+    final podcastSlug =
+        (nestedPodcast?['slug'] ?? slide['podcastSlug'] ?? '').toString().trim();
+    final itemSlug = (slide['slug'] ?? '').toString().trim();
+    if (podcastSlug.isNotEmpty && itemSlug.isNotEmpty) {
+      return '/podcasts/${Uri.encodeComponent(podcastSlug)}/episodes/${Uri.encodeComponent(itemSlug)}';
+    }
+    if (podcastSlug.isNotEmpty) {
+      return '/podcasts/${Uri.encodeComponent(podcastSlug)}';
+    }
+    if (itemSlug.isNotEmpty) {
+      return '/podcasts/${Uri.encodeComponent(itemSlug)}';
+    }
+    return null;
+  }
 
   @override
   ConsumerState<HeroBannerSlider> createState() => _HeroBannerSliderState();
@@ -67,16 +128,21 @@ class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
   @override
   void didUpdateWidget(covariant HeroBannerSlider oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final refreshed = widget.refreshToken != oldWidget.refreshToken;
     final oldIds = oldWidget.slides.map(_slideId).join(',');
     final newIds = widget.slides.map(_slideId).join(',');
-    if (oldIds == newIds) return;
-    final currentId = oldWidget.slides.isNotEmpty
-        ? _slideId(oldWidget
-            .slides[_currentIndex.clamp(0, oldWidget.slides.length - 1)])
-        : '';
-    final retainedIndex =
-        widget.slides.indexWhere((s) => _slideId(s) == currentId);
-    _currentIndex = retainedIndex >= 0 ? retainedIndex : 0;
+    if (!refreshed && oldIds == newIds) return;
+    if (refreshed) {
+      _currentIndex = 0;
+    } else {
+      final currentId = oldWidget.slides.isNotEmpty
+          ? _slideId(oldWidget
+              .slides[_currentIndex.clamp(0, oldWidget.slides.length - 1)])
+          : '';
+      final retainedIndex =
+          widget.slides.indexWhere((s) => _slideId(s) == currentId);
+      _currentIndex = retainedIndex >= 0 ? retainedIndex : 0;
+    }
     _isUserInteracting = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -175,9 +241,17 @@ class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
 
   Widget _buildCard(BuildContext context, int index, double cardHeight) {
     final slide = widget.slides[index] as Map;
+    final hasEpisodeMap = slide['episode'] is Map;
     final ep = Map<String, dynamic>.from(
-        slide['episode'] is Map ? slide['episode'] : slide);
-    final podcast = ep['podcast'] is Map ? ep['podcast'] as Map : null;
+      hasEpisodeMap
+          ? slide['episode'] as Map
+          : (slide['podcast'] is Map && slide['title'] == null
+              ? slide['podcast'] as Map
+              : slide),
+    );
+    final podcast = ep['podcast'] is Map
+        ? ep['podcast'] as Map
+        : (slide['podcast'] is Map ? slide['podcast'] as Map : null);
     final cover = BkoApi.extractCoverUrl(ep) ?? '';
     final isVideo = BkoApi.extractVideoUrl(ep) != null;
 
@@ -208,45 +282,64 @@ class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
         : Color.lerp(borderSubtle, accent, isEven ? 0.22 : 0.14)!;
 
     final categoryLabel = _extractCategoryName(slide, ep, podcast);
-    final metaLine = _formatMetaLine(ep, podcast);
-    final title = _cleanText(ep['title'], max: 96);
+    final title = _cleanText(
+      ep['title']?.toString() ?? ep['name']?.toString() ?? podcast?['name']?.toString(),
+      max: 96,
+    );
+    final rawMetaLine = _formatMetaLine(ep, podcast);
+    final metaLine = rawMetaLine == title ? '' : rawMetaLine;
 
     void triggerPlay() {
       BkoHaptics.light();
       widget.onPlay(ep);
     }
 
+    void openDetails() {
+      BkoHaptics.light();
+      if (widget.onOpen != null) {
+        widget.onOpen!(Map<String, dynamic>.from(slide));
+        return;
+      }
+      final route = HeroBannerSlider.resolveDetailRoute(slide);
+      if (route != null && route.isNotEmpty) {
+        GoRouter.maybeOf(context)?.push(route);
+      }
+    }
+
     return Semantics(
       container: true,
       label: '$categoryLabel, $title',
-      child: Container(
-        key: Key('hero_slide_card_$index'),
-        height: cardHeight,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: cardBorder, width: 1),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [gradientStart, gradientMid, surface],
-            stops: const [0.0, 0.52, 1.0],
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: openDetails,
+        child: Container(
+          key: Key('hero_slide_card_$index'),
+          height: cardHeight,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: cardBorder, width: 1),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [gradientStart, gradientMid, surface],
+              stops: const [0.0, 0.52, 1.0],
+            ),
           ),
-        ),
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    BkoBounceable(
-                      onTap: triggerPlay,
-                      child: Container(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      BkoBounceable(
+                        onTap: openDetails,
+                        child: Container(
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
@@ -462,6 +555,7 @@ class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
             ),
           ],
         ),
+      ),
       ),
     );
   }

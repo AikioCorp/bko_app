@@ -345,8 +345,16 @@ void main() {
 
     final audio = FakeBkoAudioHandler();
     addTearDown(audio.dispose);
+    String? pushedCategoryRoute;
     final router = GoRouter(routes: [
       GoRoute(path: '/', builder: (_, state) => const ExploreScreen()),
+      GoRoute(
+        path: '/explore/category/:slug',
+        builder: (_, state) {
+          pushedCategoryRoute = '/explore/category/${state.pathParameters['slug']}';
+          return Scaffold(body: Text('Catégorie ${state.pathParameters['slug']}'));
+        },
+      ),
     ]);
     addTearDown(router.dispose);
 
@@ -379,13 +387,23 @@ void main() {
       expect(find.text(label), findsOneWidget);
     }
 
-    // Tap sur une tuile colorée filtre le catalogue et affiche les résultats
+    // Tap sur une tuile catégorie ouvre la page dédiée /explore/category/:slug
     await tester.tap(find.text('Business'));
+    await tester.pumpAndSettle();
+    expect(pushedCategoryRoute, '/explore/category/business');
+    expect(find.text('Catégorie business'), findsOneWidget);
+
+    // Retour vers Explorer -> grille colorée toujours présente
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('explore_category_tiles_grid')), findsOneWidget);
+
+    // Tap sur Classements filtre le catalogue sur place et Tout effacer ramène la grille
+    await tester.tap(find.text('Classements'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('explore_category_tiles_grid')), findsNothing);
     expect(find.text('Épisode Business Bamako'), findsOneWidget);
 
-    // Effacer les filtres ramène la grille colorée
     await tester.tap(find.text('Tout effacer'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('explore_category_tiles_grid')), findsOneWidget);

@@ -4,6 +4,7 @@ import '../../features/studio/studio_podcast_screen.dart';
 import '../../features/studio/studio_access_gate.dart';
 import '../../features/studio/claim_podcast_screen.dart';
 import '../../features/studio/studio_tarifs_screen.dart';
+import '../../features/admin/admin_dashboard_screen.dart';
 import '../../features/admin/admin_users_screen.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/splash/splash_screen.dart';
@@ -13,6 +14,8 @@ import '../../features/shell/app_shell.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/home/podcast_details_screen.dart';
 import '../../features/explore/explore_screen.dart';
+import '../../features/explore/explore_collection_screen.dart';
+import '../../features/explore/explore_tiles_config.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/register_screen.dart';
 import '../../features/auth/verify_otp_screen.dart';
@@ -42,6 +45,7 @@ import '../../features/settings/help_support_screen.dart';
 import '../../features/settings/about_screen.dart';
 import '../../features/settings/become_creator_screen.dart';
 import '../../features/auth/suspended_screen.dart';
+import '../widgets/netflix_detail_sheet.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey =
     GlobalKey<NavigatorState>(debugLabel: 'rootNav');
@@ -116,8 +120,47 @@ final appRouter = GoRouter(
       builder: (context, state) => const StudioTarifsScreen(),
     ),
     GoRoute(
+      path: '/admin',
+      builder: (context, state) => const AdminDashboardScreen(),
+    ),
+    GoRoute(
       path: '/admin/users',
       builder: (context, state) => const AdminUsersScreen(),
+    ),
+    // Fiches émission & épisode avec transition non-opaque façon Netflix
+    // (ouverture fluide + swipe-to-dismiss en carte arrondie sur fond flouté,
+    // tout en conservant intacte la position de scroll de l'écran précédent).
+    GoRoute(
+      path: '/podcasts/:slug',
+      parentNavigatorKey: rootNavigatorKey,
+      pageBuilder: (context, state) {
+        final slug = state.pathParameters['slug'] ?? '';
+        return buildNetflixDetailPage(
+          key: state.pageKey,
+          name: state.name,
+          child: SubpageAudioShell(
+            child: PodcastDetailsScreen(slug: slug),
+          ),
+        );
+      },
+    ),
+    GoRoute(
+      path: '/podcasts/:slug/episodes/:episodeSlug',
+      parentNavigatorKey: rootNavigatorKey,
+      pageBuilder: (context, state) {
+        final slug = state.pathParameters['slug'] ?? '';
+        final episodeSlug = state.pathParameters['episodeSlug'] ?? '';
+        return buildNetflixDetailPage(
+          key: state.pageKey,
+          name: state.name,
+          child: SubpageAudioShell(
+            child: EpisodeDetailsScreen(
+              podcastSlug: slug,
+              episodeSlug: episodeSlug,
+            ),
+          ),
+        );
+      },
     ),
 
     // Stateful branch navigation preserving tabs, scroll positions & input states
@@ -182,6 +225,24 @@ final appRouter = GoRouter(
       parentNavigatorKey: rootNavigatorKey,
       builder: (context, state, child) => SubpageAudioShell(child: child),
       routes: [
+        GoRoute(
+          path: '/explore/category/:slug',
+          builder: (context, state) => ExploreCollectionScreen.category(
+            slug: state.pathParameters['slug'] ?? '',
+            initialTile: state.extra is ExploreTileDescriptor
+                ? state.extra as ExploreTileDescriptor
+                : null,
+          ),
+        ),
+        GoRoute(
+          path: '/explore/language/:code',
+          builder: (context, state) => ExploreCollectionScreen.language(
+            code: state.pathParameters['code'] ?? '',
+            initialTile: state.extra is ExploreTileDescriptor
+                ? state.extra as ExploreTileDescriptor
+                : null,
+          ),
+        ),
         GoRoute(
           path: '/discovery/sections/:sectionId',
           builder: (context, state) => SectionDiscoveryScreen(
@@ -285,22 +346,6 @@ final appRouter = GoRouter(
           path: '/studio/claims',
           builder: (context, state) =>
               const StudioAccessGate(child: ClaimPodcastScreen()),
-        ),
-        GoRoute(
-          path: '/podcasts/:slug',
-          builder: (context, state) {
-            final slug = state.pathParameters['slug'] ?? '';
-            return PodcastDetailsScreen(slug: slug);
-          },
-        ),
-        GoRoute(
-          path: '/podcasts/:slug/episodes/:episodeSlug',
-          builder: (context, state) {
-            final slug = state.pathParameters['slug'] ?? '';
-            final episodeSlug = state.pathParameters['episodeSlug'] ?? '';
-            return EpisodeDetailsScreen(
-                podcastSlug: slug, episodeSlug: episodeSlug);
-          },
         ),
         GoRoute(
           path: '/playlists/:id',

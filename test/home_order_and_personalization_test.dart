@@ -127,15 +127,19 @@ void main() {
     ));
     await tester.pump(const Duration(seconds: 2));
 
-    // Invité : pas de Reprendre, pas de faux "Pour toi", mise en avant "À la une" + "Tendances"
+    // Invité : pas de Reprendre, pas de faux "Pour toi", Nouveaux ajouts / Nouveaux épisodes remontés en haut avant À la une et Tendances
     expect(find.text('Reprendre'), findsNothing);
     expect(find.text('Pour toi'), findsNothing);
     expect(find.text('À la une'), findsOneWidget);
     expect(find.text("Qu'est-ce qui t'intéresse ?"), findsOneWidget);
-    final trendingTop = tester.getTopLeft(find.text('Tendances')).dy;
     final latestShelfTop = tester.getTopLeft(find.text('Nouveaux épisodes')).dy;
-    expect(trendingTop, lessThan(latestShelfTop),
-        reason: 'Tendances doit être mis en avant avant Nouveaux épisodes pour un invité');
+    final featuredTop = tester.getTopLeft(find.text('À la une')).dy;
+    final trendingTop = tester.getTopLeft(find.text('Tendances')).dy;
+    final videoTop = tester.getTopLeft(find.text('En vidéo')).dy;
+    expect(latestShelfTop, lessThan(featuredTop),
+        reason: 'Nouveaux épisodes doit être remonté en haut de l\'accueil');
+    expect(trendingTop, lessThan(videoTop),
+        reason: 'Tendances reste prioritaire parmi les sections éditoriales pour un invité');
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));

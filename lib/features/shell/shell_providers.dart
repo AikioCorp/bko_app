@@ -1350,6 +1350,12 @@ final shellNavVisibilityProvider =
 
 final isFullPlayerOpenProvider = StateProvider<bool>((ref) => false);
 
+/// ID de l'épisode dont le lecteur vidéo principal est actuellement affiché
+/// en inline sur sa fiche (`EpisodeDetailsScreen`). Tant qu'il correspond à
+/// l'épisode actif, le mini-lecteur vidéo flottant reste masqué pour éviter
+/// toute double instanciation YouTube/vidéo et tout double audio.
+final inlineVideoEpisodeIdProvider = StateProvider<String?>((ref) => null);
+
 /// Only the main vertical page controls the shell. Reversing direction in the
 /// middle of a page must never reopen the navigation.
 bool handleShellScrollNotification(
