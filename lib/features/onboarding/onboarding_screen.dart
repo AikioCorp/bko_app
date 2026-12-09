@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -113,267 +114,284 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   @override
   Widget build(BuildContext context) {
     final isLast = _currentIndex == _slides.length - 1;
-    final accent = BkoTheme.getAccent(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const brandGold = BkoTheme.brandGold;
     final primaryBtnBg = BkoTheme.getPrimaryButtonBg(context);
-    final primaryBtnFg = Theme.of(context).brightness == Brightness.dark
-        ? BkoTheme.onBrand
-        : BkoTheme.onMedia;
+    final primaryBtnFg = isDark ? BkoTheme.onBrand : BkoTheme.onMedia;
+    final overlayStyle =
+        isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark;
 
-    return Scaffold(
-      backgroundColor: BkoTheme.getBgObsidian(context),
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Top bar: sleek pill "Passer" button (fades out on last slide)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  AnimatedOpacity(
-                    duration: const Duration(milliseconds: 220),
-                    opacity: isLast ? 0.0 : 1.0,
-                    child: IgnorePointer(
-                      ignoring: isLast,
-                      child: Material(
-                        color: BkoTheme.getBgSurfaceElevated(context)
-                            .withValues(alpha: 0.75),
-                        shape: StadiumBorder(
-                          side: BorderSide(
-                            color: BkoTheme.getBorderSubtle(context),
-                            width: 1,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: Scaffold(
+        backgroundColor: BkoTheme.getBgObsidian(context),
+        body: SafeArea(
+          child: Column(
+            children: [
+              // Top bar: sleek pill "Passer" button (fades out on last slide)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    AnimatedOpacity(
+                      duration: const Duration(milliseconds: 220),
+                      opacity: isLast ? 0.0 : 1.0,
+                      child: IgnorePointer(
+                        ignoring: isLast,
+                        child: Material(
+                          color: isDark
+                              ? BkoTheme.getBgSurfaceElevated(context)
+                                  .withValues(alpha: 0.75)
+                              : BkoTheme.getBgSurface(context),
+                          shape: StadiumBorder(
+                            side: BorderSide(
+                              color: BkoTheme.getBorderSubtle(context),
+                              width: 1,
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: _skipOnboarding,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 7,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Passer',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: BkoTheme.getTextSecondary(context),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    IconsaxPlusLinear.arrow_right_3,
+                                    size: 14,
+                                    color: BkoTheme.getTextSecondary(context),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: _skipOnboarding,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 7,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Slides
+              Expanded(
+                child: PageView.builder(
+                  controller: _pageController,
+                  itemCount: _slides.length,
+                  onPageChanged: (index) {
+                    setState(() => _currentIndex = index);
+                  },
+                  itemBuilder: (context, index) {
+                    final slide = _slides[index];
+                    return LayoutBuilder(
+                      builder: (context, constraints) {
+                        return SingleChildScrollView(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: constraints.maxHeight,
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
                               children: [
+                                // Animated visual stage (decorative illustration)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                  child: MediaQuery.withClampedTextScaling(
+                                    maxScaleFactor: 1.0,
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: _buildSlideVisual(
+                                        slide.type,
+                                        brandGold,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+
+                                // Text copy
+                                const SizedBox(height: 12),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? brandGold.withValues(alpha: 0.14)
+                                        : brandGold,
+                                    borderRadius: BorderRadius.circular(99),
+                                    border: isDark
+                                        ? Border.all(
+                                            color: brandGold.withValues(
+                                              alpha: 0.30,
+                                            ),
+                                            width: 1,
+                                          )
+                                        : null,
+                                  ),
+                                  child: Text(
+                                    slide.badge,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1.4,
+                                      color:
+                                          isDark ? brandGold : BkoTheme.onBrand,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
                                 Text(
-                                  'Passer',
+                                  slide.title,
+                                  textAlign: TextAlign.center,
                                   style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.15,
+                                    letterSpacing: -0.5,
+                                    color: BkoTheme.getTextPrimary(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  slide.description,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    height: 1.45,
                                     color: BkoTheme.getTextSecondary(context),
                                   ),
                                 ),
-                                const SizedBox(width: 4),
-                                Icon(
-                                  IconsaxPlusLinear.arrow_right_3,
-                                  size: 14,
-                                  color: BkoTheme.getTextSecondary(context),
-                                ),
+                                const SizedBox(height: 12),
                               ],
                             ),
                           ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+
+              // Bottom indicator + actions
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Animated progress dots
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(_slides.length, (i) {
+                        final active = i == _currentIndex;
+                        return AnimatedContainer(
+                          duration: const Duration(milliseconds: 260),
+                          curve: Curves.easeOutCubic,
+                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                          width: active ? 26 : 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: active
+                                ? brandGold
+                                : BkoTheme.getBorderStrong(context),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 22),
+
+                    // Primary CTA
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: double.infinity,
+                        minHeight: 54,
+                      ),
+                      child: ElevatedButton(
+                        onPressed: _nextPage,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: primaryBtnBg,
+                          foregroundColor: primaryBtnFg,
+                          elevation: 0,
+                          minimumSize: const Size(double.infinity, 54),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                isLast ? 'Commencer' : 'Suivant',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Icon(
+                              isLast
+                                  ? IconsaxPlusBold.play
+                                  : IconsaxPlusLinear.arrow_right_3,
+                              size: 18,
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
 
-            // Slides
-            Expanded(
-              child: PageView.builder(
-                controller: _pageController,
-                itemCount: _slides.length,
-                onPageChanged: (index) {
-                  setState(() => _currentIndex = index);
-                },
-                itemBuilder: (context, index) {
-                  final slide = _slides[index];
-                  return LayoutBuilder(
-                    builder: (context, constraints) {
-                      return SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minHeight: constraints.maxHeight,
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              // Animated visual stage (decorative illustration)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                child: MediaQuery.withClampedTextScaling(
-                                  maxScaleFactor: 1.0,
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: _buildSlideVisual(slide.type, accent),
-                                  ),
+                    // Secondary login link on final slide
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      child: isLast
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: TextButton(
+                                onPressed: _finishAndLogin,
+                                style: TextButton.styleFrom(
+                                  foregroundColor:
+                                      BkoTheme.getTextSecondary(context),
                                 ),
-                              ),
-
-                              // Text copy
-                              const SizedBox(height: 12),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: accent.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(99),
-                                  border: Border.all(
-                                    color: accent.withValues(alpha: 0.30),
-                                    width: 1,
-                                  ),
-                                ),
-                                child: Text(
-                                  slide.badge,
+                                child: const Text(
+                                  "J'ai déjà un compte",
                                   style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 1.4,
-                                    color: accent,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 16),
-                              Text(
-                                slide.title,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.w800,
-                                  height: 1.15,
-                                  letterSpacing: -0.5,
-                                  color: BkoTheme.getTextPrimary(context),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                slide.description,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  height: 1.45,
-                                  color: BkoTheme.getTextSecondary(context),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
-            ),
-
-            // Bottom indicator + actions
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Animated progress dots
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(_slides.length, (i) {
-                      final active = i == _currentIndex;
-                      return AnimatedContainer(
-                        duration: const Duration(milliseconds: 260),
-                        curve: Curves.easeOutCubic,
-                        margin: const EdgeInsets.symmetric(horizontal: 4),
-                        width: active ? 26 : 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: active
-                              ? accent
-                              : BkoTheme.getBorderStrong(context),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                      );
-                    }),
-                  ),
-                  const SizedBox(height: 22),
-
-                  // Primary CTA
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: double.infinity,
-                      minHeight: 54,
+                            )
+                          : const SizedBox(height: 12),
                     ),
-                    child: ElevatedButton(
-                      onPressed: _nextPage,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: primaryBtnBg,
-                        foregroundColor: primaryBtnFg,
-                        elevation: 0,
-                        minimumSize: const Size(double.infinity, 54),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              isLast ? 'Commencer' : 'Suivant',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Icon(
-                            isLast
-                                ? IconsaxPlusBold.play
-                                : IconsaxPlusLinear.arrow_right_3,
-                            size: 18,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Secondary login link on final slide
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    child: isLast
-                        ? Padding(
-                            padding: const EdgeInsets.only(top: 10),
-                            child: TextButton(
-                              onPressed: _finishAndLogin,
-                              style: TextButton.styleFrom(
-                                foregroundColor:
-                                    BkoTheme.getTextSecondary(context),
-                              ),
-                              child: const Text(
-                                "J'ai déjà un compte",
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          )
-                        : const SizedBox(height: 12),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -428,6 +446,7 @@ class _DiscoverMarqueeVisual extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = BkoTheme.getBgSurface(context);
 
     return SizedBox(
@@ -448,7 +467,8 @@ class _DiscoverMarqueeVisual extends StatelessWidget {
                   builder: (_) {
                     final progress = (t + i / 3.0) % 1.0;
                     final size = 104.0 + progress * 146.0;
-                    final opacity = (1.0 - progress).clamp(0.0, 1.0) * 0.45;
+                    final opacity =
+                        (1.0 - progress).clamp(0.0, 1.0) * (isDark ? 0.45 : 0.72);
                     return Container(
                       width: size,
                       height: size,
@@ -456,7 +476,7 @@ class _DiscoverMarqueeVisual extends StatelessWidget {
                         shape: BoxShape.circle,
                         border: Border.all(
                           color: accent.withValues(alpha: opacity),
-                          width: 1.5,
+                          width: isDark ? 1.5 : 1.8,
                         ),
                       ),
                     );
@@ -471,7 +491,7 @@ class _DiscoverMarqueeVisual extends StatelessWidget {
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      accent.withValues(alpha: 0.24),
+                      accent.withValues(alpha: isDark ? 0.24 : 0.28),
                       accent.withValues(alpha: 0.0),
                     ],
                   ),
@@ -488,8 +508,8 @@ class _DiscoverMarqueeVisual extends StatelessWidget {
                     shape: BoxShape.circle,
                     color: surface,
                     border: Border.all(
-                      color: accent.withValues(alpha: 0.55),
-                      width: 1.5,
+                      color: isDark ? accent.withValues(alpha: 0.55) : accent,
+                      width: isDark ? 1.5 : 2.0,
                     ),
                   ),
                   child: Center(
@@ -498,11 +518,11 @@ class _DiscoverMarqueeVisual extends StatelessWidget {
                       height: 68,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: accent.withValues(alpha: 0.14),
+                        color: isDark ? accent.withValues(alpha: 0.14) : accent,
                       ),
                       child: Icon(
                         IconsaxPlusBold.microphone_2,
-                        color: accent,
+                        color: isDark ? accent : BkoTheme.onBrand,
                         size: 32,
                       ),
                     ),
@@ -529,6 +549,7 @@ class _PlayerModeVisual extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = BkoTheme.getBgSurface(context);
     final surfaceElevated = BkoTheme.getBgSurfaceElevated(context);
     final border = BkoTheme.getBorderSubtle(context);
@@ -552,8 +573,8 @@ class _PlayerModeVisual extends StatelessWidget {
               color: surface,
               borderRadius: BorderRadius.circular(24),
               border: Border.all(
-                color: accent.withValues(alpha: 0.28),
-                width: 1,
+                color: accent.withValues(alpha: isDark ? 0.28 : 0.65),
+                width: isDark ? 1 : 1.4,
               ),
             ),
             child: Column(
@@ -640,18 +661,20 @@ class _PlayerModeVisual extends StatelessWidget {
                       width: 52,
                       height: 52,
                       decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.16),
+                        color: isDark ? accent.withValues(alpha: 0.16) : accent,
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: accent.withValues(alpha: 0.35),
-                          width: 1,
-                        ),
+                        border: isDark
+                            ? Border.all(
+                                color: accent.withValues(alpha: 0.35),
+                                width: 1,
+                              )
+                            : null,
                       ),
                       child: Icon(
                         isVideoMode
                             ? IconsaxPlusBold.video_play
                             : IconsaxPlusBold.microphone_2,
-                        color: accent,
+                        color: isDark ? accent : BkoTheme.onBrand,
                         size: 24,
                       ),
                     ),
@@ -780,6 +803,7 @@ class _CascadeLibraryVisual extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = BkoTheme.getBgSurface(context);
     final surfaceElevated = BkoTheme.getBgSurfaceElevated(context);
     final border = BkoTheme.getBorderSubtle(context);
@@ -811,7 +835,7 @@ class _CascadeLibraryVisual extends StatelessWidget {
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      accent.withValues(alpha: 0.20),
+                      accent.withValues(alpha: isDark ? 0.20 : 0.28),
                       accent.withValues(alpha: 0.0),
                     ],
                   ),
@@ -825,8 +849,10 @@ class _CascadeLibraryVisual extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: border.withValues(alpha: 0.7),
-                    width: 1,
+                    color: isDark
+                        ? border.withValues(alpha: 0.7)
+                        : accent.withValues(alpha: 0.45),
+                    width: isDark ? 1 : 1.4,
                   ),
                 ),
               ),
@@ -837,15 +863,15 @@ class _CascadeLibraryVisual extends StatelessWidget {
                 height: 82,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: surface,
+                  color: isDark ? surface : accent,
                   border: Border.all(
-                    color: accent.withValues(alpha: 0.55),
+                    color: isDark ? accent.withValues(alpha: 0.55) : accent,
                     width: 1.5,
                   ),
                 ),
                 child: Icon(
                   IconsaxPlusBold.headphone,
-                  color: accent,
+                  color: isDark ? accent : BkoTheme.onBrand,
                   size: 32,
                 ),
               ),
@@ -863,7 +889,7 @@ class _CascadeLibraryVisual extends StatelessWidget {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: surfaceElevated,
+                      color: isDark ? surfaceElevated : surface,
                       borderRadius: BorderRadius.circular(99),
                       border: Border.all(
                         color: border,

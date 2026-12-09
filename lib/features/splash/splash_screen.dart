@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -188,73 +189,81 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = BkoTheme.getBgObsidian(context);
     final textColor = BkoTheme.getTextPrimary(context);
+    final waveColor = isDark ? BkoTheme.onMedia : BkoTheme.onBrand;
+    final overlayStyle =
+        isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
 
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      body: SafeArea(
-        child: Center(
-          child: AnimatedBuilder(
-            animation: _controller,
-            builder: (context, _) {
-              final circleScale = disableAnimations ? 1.0 : _circleScale.value;
-              final circleOpacity =
-                  disableAnimations ? 1.0 : _circleOpacity.value;
-              final waveDraw = disableAnimations ? 1.0 : _waveDraw.value;
-              final waveVibration =
-                  disableAnimations ? 0.0 : _waveVibration.value;
-              final headband =
-                  disableAnimations ? 1.0 : _headbandProgress.value;
-              final innerEarcups =
-                  disableAnimations ? 1.0 : _innerEarcupsProgress.value;
-              final outerEarcups =
-                  disableAnimations ? 1.0 : _outerEarcupsProgress.value;
-              final titleOpacity =
-                  disableAnimations ? 1.0 : _titleOpacity.value;
-              final titleOffset =
-                  disableAnimations ? Offset.zero : _titleSlide.value;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: Scaffold(
+        backgroundColor: backgroundColor,
+        body: SafeArea(
+          child: Center(
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) {
+                final circleScale =
+                    disableAnimations ? 1.0 : _circleScale.value;
+                final circleOpacity =
+                    disableAnimations ? 1.0 : _circleOpacity.value;
+                final waveDraw = disableAnimations ? 1.0 : _waveDraw.value;
+                final waveVibration =
+                    disableAnimations ? 0.0 : _waveVibration.value;
+                final headband =
+                    disableAnimations ? 1.0 : _headbandProgress.value;
+                final innerEarcups =
+                    disableAnimations ? 1.0 : _innerEarcupsProgress.value;
+                final outerEarcups =
+                    disableAnimations ? 1.0 : _outerEarcupsProgress.value;
+                final titleOpacity =
+                    disableAnimations ? 1.0 : _titleOpacity.value;
+                final titleOffset =
+                    disableAnimations ? Offset.zero : _titleSlide.value;
 
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Semantics(
-                    label: 'Logo Bamako Podcast',
-                    image: true,
-                    child: BkoBrandMark(
-                      size: 148,
-                      circleScale: circleScale,
-                      circleOpacity: circleOpacity,
-                      waveDrawProgress: waveDraw,
-                      waveVibrationProgress: waveVibration,
-                      headbandProgress: headband,
-                      innerEarcupsProgress: innerEarcups,
-                      outerEarcupsProgress: outerEarcups,
-                      goldColor: BkoTheme.brandGold,
-                      waveColor: BkoTheme.onMedia,
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Semantics(
+                      label: 'Logo Bamako Podcast',
+                      image: true,
+                      child: BkoBrandMark(
+                        size: 148,
+                        circleScale: circleScale,
+                        circleOpacity: circleOpacity,
+                        waveDrawProgress: waveDraw,
+                        waveVibrationProgress: waveVibration,
+                        headbandProgress: headband,
+                        innerEarcupsProgress: innerEarcups,
+                        outerEarcupsProgress: outerEarcups,
+                        goldColor: BkoTheme.brandGold,
+                        waveColor: waveColor,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 22),
-                  FractionalTranslation(
-                    translation: titleOffset,
-                    child: Opacity(
-                      opacity: titleOpacity.clamp(0.0, 1.0),
-                      child: Text(
-                        'Bamako Podcast',
-                        textAlign: TextAlign.center,
-                        style: BkoTheme.fontPoppins(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.3,
-                          color: textColor,
+                    const SizedBox(height: 22),
+                    FractionalTranslation(
+                      translation: titleOffset,
+                      child: Opacity(
+                        opacity: titleOpacity.clamp(0.0, 1.0),
+                        child: Text(
+                          'Bamako Podcast',
+                          textAlign: TextAlign.center,
+                          style: BkoTheme.fontPoppins(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                            color: textColor,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),

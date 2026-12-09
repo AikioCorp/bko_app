@@ -1,8 +1,10 @@
+import 'dart:io';
 import '../../core/widgets/app_header_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/network/bko_api.dart';
 import '../../core/theme/bko_theme.dart';
@@ -28,7 +30,8 @@ class NotificationPreferencesScreen extends ConsumerStatefulWidget {
 }
 
 class _NotificationPreferencesScreenState
-    extends ConsumerState<NotificationPreferencesScreen> {
+    extends ConsumerState<NotificationPreferencesScreen>
+    with WidgetsBindingObserver {
   bool _emailNewEpisodes = true;
   bool _pushNewEpisodes = true;
   bool _editorialHighlights = true;
@@ -38,8 +41,22 @@ class _NotificationPreferencesScreenState
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadInitialPreferences();
     _checkSystemPermission();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkSystemPermission();
+    }
   }
 
   void _loadInitialPreferences() {
@@ -65,6 +82,26 @@ class _NotificationPreferencesScreenState
 
   Future<void> _requestSystemPermission() async {
     BkoHaptics.light();
+    // Sur iOS, si l'utilisateur a déjà refusé, requestPermission() n'affiche plus
+    // la fenêtre système : on ouvre directement les Réglages de l'application.
+    if (Platform.isIOS &&
+        _systemPermissionStatus == AuthorizationStatus.denied) {
+      final settingsUri = Uri.parse('app-settings:');
+      final launched = await launchUrl(
+        settingsUri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched && mounted) {
+        BkoToast.showInfo(
+          context,
+          title: 'Activez-les dans Réglages',
+          message:
+              'Ouvrez Réglages > Bamako Podcast > Notifications sur votre iPhone.',
+        );
+      }
+      return;
+    }
+
     await NotificationPermissionPrimer.show(context, force: true);
     if (mounted) {
       await _checkSystemPermission();
@@ -335,7 +372,11 @@ class _NotificationPreferencesScreenState
                 ),
                 child: Center(
                   child: Text(
-                    'Activer les notifications système',
+                    Platform.isIOS &&
+                            _systemPermissionStatus ==
+                                AuthorizationStatus.denied
+                        ? 'Ouvrir les réglages iPhone'
+                        : 'Activer les notifications système',
                     style: BkoTheme.fontLato(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
