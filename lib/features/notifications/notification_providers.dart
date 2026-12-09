@@ -50,6 +50,13 @@ class UnreadNotificationsNotifier extends StateNotifier<int>
       ref.read(notificationsRefreshTickProvider.notifier).state++;
     };
 
+    // Traiter un éventuel push ouvert à froid avant la création du provider
+    final pendingOpenedId =
+        PushNotificationService.instance.consumePendingOpenedNotificationId();
+    if (pendingOpenedId != null && pendingOpenedId.isNotEmpty) {
+      _markNotificationReadSilently(pendingOpenedId);
+    }
+
     // Premier chargement si déjà authentifié
     fetchCount();
 

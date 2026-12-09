@@ -25,12 +25,20 @@ class PushNotificationService {
   bool _initialized = false;
   bool _listenersAttached = false;
   String? _cachedFcmToken;
+  String? _pendingOpenedNotificationId;
 
   /// Callback notifié lorsqu'un message push arrive au premier plan.
   static VoidCallback? onForegroundMessageReceived;
 
   /// Callback notifié lorsque l'utilisateur ouvre une notification push (arrière-plan ou bandeau).
   static void Function(String? notificationId)? onNotificationOpened;
+
+  /// Consomme un éventuel identifiant de notification issu d'un démarrage à froid.
+  String? consumePendingOpenedNotificationId() {
+    final id = _pendingOpenedNotificationId;
+    _pendingOpenedNotificationId = null;
+    return id;
+  }
 
   /// Clé globale de contexte pour afficher les bannières et naviguer.
   static BuildContext? get _currentContext => rootNavigatorKey.currentContext;
@@ -59,6 +67,11 @@ class PushNotificationService {
       if (initialMessage != null) {
         final route = extractDestinationFromData(initialMessage.data) ??
             '/notifications';
+        final notificationId = extractNotificationIdFromData(initialMessage.data);
+        if (notificationId != null) {
+          _pendingOpenedNotificationId = notificationId;
+          onNotificationOpened?.call(notificationId);
+        }
         debugPrint(
           '[PushNotification] Démarrage à froid via notification : $route',
         );
@@ -128,10 +141,7 @@ class PushNotificationService {
               settings.authorizationStatus == AuthorizationStatus.provisional;
 
       if (isAlreadyGranted) {
-        if (Platform.isIOS) {
-          await messaging.getAPNSToken();
-        }
-        final token = await messaging.getToken();
+        final token = await _getFcmTokenSafely(messaging);
         if (token != null) {
           _cachedFcmToken = token;
           await syncTokenWithBackend(token);
@@ -163,10 +173,7 @@ class PushNotificationService {
               settings.authorizationStatus == AuthorizationStatus.provisional;
 
       if (isGranted) {
-        if (Platform.isIOS) {
-          await messaging.getAPNSToken();
-        }
-        final fcmToken = await messaging.getToken();
+        final fcmToken = await _getFcmTokenSafely(messaging);
         if (fcmToken != null) {
           _cachedFcmToken = fcmToken;
           await syncTokenWithBackend(fcmToken);
@@ -179,9 +186,43 @@ class PushNotificationService {
     }
   }
 
+  /// Sur iOS, le jeton APNs peut mettre quelques centaines de millisecondes à arriver
+  /// après l'enregistrement distant. Cette méthode attend brièvement sa disponibilité
+  /// avant d'appeler `getToken()` afin d'éviter `apns-token-not-set`.
+  Future<String?> _getFcmTokenSafely(FirebaseMessaging messaging) async {
+    if (Platform.isIOS) {
+      String? apnsToken = await messaging.getAPNSToken();
+      const retryDelaysMs = [300, 500, 800, 1200];
+      for (final delayMs in retryDelaysMs) {
+        if (apnsToken != null && apnsToken.isNotEmpty) break;
+        await Future<void>.delayed(Duration(milliseconds: delayMs));
+        apnsToken = await messaging.getAPNSToken();
+      }
+      if (apnsToken == null || apnsToken.isEmpty) {
+        debugPrint(
+          '[PushNotification] Jeton APNs indisponible pour le moment (simulateur ou réseau). En attente de onTokenRefresh.',
+        );
+        return null;
+      }
+    }
+    return messaging.getToken();
+  }
+
   /// Envoie le token au backend Bamako Podcast pour lier l'appareil au compte connecté.
   Future<bool> syncTokenWithBackend(String? token, {String? authToken}) async {
-    final effectiveToken = token ?? _cachedFcmToken;
+    var effectiveToken = token ?? _cachedFcmToken;
+    if ((effectiveToken == null || effectiveToken.isEmpty) && _initialized) {
+      try {
+        final messaging = FirebaseMessaging.instance;
+        final settings = await messaging.getNotificationSettings();
+        final isGranted =
+            settings.authorizationStatus == AuthorizationStatus.authorized ||
+                settings.authorizationStatus == AuthorizationStatus.provisional;
+        if (isGranted) {
+          effectiveToken = await _getFcmTokenSafely(messaging);
+        }
+      } catch (_) {}
+    }
     if (effectiveToken == null || effectiveToken.isEmpty) return false;
     _cachedFcmToken = effectiveToken;
 

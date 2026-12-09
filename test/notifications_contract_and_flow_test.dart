@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:bko_app/core/services/push_notification_service.dart';
 import 'package:bko_app/features/notifications/models/bko_notification.dart';
 import 'package:bko_app/features/notifications/notification_providers.dart';
 import 'package:bko_app/features/notifications/services/notification_destination_handler.dart';
@@ -177,6 +178,24 @@ void main() {
       expect(UnreadNotificationsNotifier.parseUnreadCount({'data': {'count': 7}}), 7);
       expect(UnreadNotificationsNotifier.parseUnreadCount({'unread': 2500}), 999);
       expect(UnreadNotificationsNotifier.parseUnreadCount({'other': 'x'}), isNull);
+    });
+
+    test('PushNotificationService extrait la route, le type et l ID depuis un payload FCM', () {
+      final data = <String, dynamic>{
+        'notificationId': 'notif_ios_42',
+        'type': 'NEW_EPISODE',
+        'podcastSlug': 'bamako-culture',
+        'episodeSlug': 'ep-ios',
+      };
+      expect(
+        PushNotificationService.extractDestinationFromData(data),
+        '/podcasts/bamako-culture/episodes/ep-ios',
+      );
+      expect(PushNotificationService.extractTypeFromData(data), 'NEW_EPISODE');
+      expect(
+        PushNotificationService.extractNotificationIdFromData(data),
+        'notif_ios_42',
+      );
     });
   });
 

@@ -134,6 +134,18 @@ void main() {
         reason: 'Fond inattendu pour le thème ${entry.key}',
       );
 
+      final mark = tester.widget<BkoBrandMark>(find.byType(BkoBrandMark));
+      expect(
+        mark.goldColor,
+        BkoTheme.brandGold,
+        reason: 'Le cercle doit garder le vrai or Bamako Podcast en ${entry.key}',
+      );
+      expect(
+        mark.waveColor,
+        entry.key == 'clair' ? BkoTheme.onBrand : BkoTheme.onMedia,
+        reason: 'L’onde sonore doit rester bien contrastée en ${entry.key}',
+      );
+
       await tester.pump(const Duration(milliseconds: 1600));
       await tester.pump();
 

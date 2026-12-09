@@ -134,7 +134,6 @@ class _StudioTarifsScreenState extends ConsumerState<StudioTarifsScreen> {
   @override
   Widget build(BuildContext context) {
     final bg = BkoTheme.getBgObsidian(context);
-    final border = BkoTheme.getBorderSubtle(context);
     final textPrimary = BkoTheme.getTextPrimary(context);
     final textSecondary = BkoTheme.getTextSecondary(context);
     final accent = BkoTheme.getAccent(context);
@@ -248,125 +247,11 @@ class _StudioTarifsScreenState extends ConsumerState<StudioTarifsScreen> {
                     const StudioSectionLabel('Nos formules'),
                     const SizedBox(height: 10),
                     ..._offers.map((offer) {
-                      final isPopular = offer['isPopular'] == true;
-                      final features = offer['features'] is List
-                          ? (offer['features'] as List)
-                              .map((e) => e.toString())
-                              .toList()
-                          : <String>[];
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 14),
-                        child: StudioCard(
-                          borderColor: isPopular ? accent : border,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        if (isPopular) ...[
-                                          const StudioStatusBadge(
-                                            label: 'Populaire',
-                                            tone: StudioBadgeTone.accent,
-                                          ),
-                                          const SizedBox(height: 6),
-                                        ],
-                                        Text(
-                                          offer['name']?.toString() ??
-                                              'Offre Studio',
-                                          style: BkoTheme.fontPoppins(
-                                            color: textPrimary,
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: BkoTheme.goldAccent
-                                          .withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      '${offer['price'] ?? ''} ${offer['unit'] ?? 'FCFA'}',
-                                      style: BkoTheme.fontPoppins(
-                                        color: accent,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 12.5,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (offer['description'] != null &&
-                                  offer['description']
-                                      .toString()
-                                      .trim()
-                                      .isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  offer['description'].toString(),
-                                  style: BkoTheme.fontPoppins(
-                                    color: textSecondary,
-                                    fontSize: 12.5,
-                                    height: 1.4,
-                                  ),
-                                ),
-                              ],
-                              if (features.isNotEmpty) ...[
-                                const SizedBox(height: 12),
-                                ...features.take(4).map(
-                                      (f) => Padding(
-                                        padding:
-                                            const EdgeInsets.only(bottom: 6),
-                                        child: Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Padding(
-                                              padding: const EdgeInsets.only(
-                                                  top: 2),
-                                              child: Icon(
-                                                IconsaxPlusLinear.tick_circle,
-                                                color: accent,
-                                                size: 15,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              child: Text(
-                                                f,
-                                                style: BkoTheme.fontPoppins(
-                                                  color: textPrimary,
-                                                  fontSize: 12.5,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                              ],
-                              const SizedBox(height: 14),
-                              StudioPrimaryButton(
-                                label: 'Réserver cette formule',
-                                icon: IconsaxPlusLinear.calendar_add,
-                                onTap: () => _openBookingSheet(offer),
-                              ),
-                            ],
-                          ),
+                        child: StudioOfferCard(
+                          offer: offer,
+                          onReserve: () => _openBookingSheet(offer),
                         ),
                       );
                     }),
@@ -448,6 +333,208 @@ class _StudioTarifsScreenState extends ConsumerState<StudioTarifsScreen> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+class StudioOfferCard extends StatefulWidget {
+  final Map<String, dynamic> offer;
+  final VoidCallback onReserve;
+
+  const StudioOfferCard({
+    super.key,
+    required this.offer,
+    required this.onReserve,
+  });
+
+  @override
+  State<StudioOfferCard> createState() => _StudioOfferCardState();
+}
+
+class _StudioOfferCardState extends State<StudioOfferCard> {
+  bool _isExpanded = false;
+
+  void _toggleDetails() {
+    BkoHaptics.light();
+    setState(() => _isExpanded = !_isExpanded);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final border = BkoTheme.getBorderSubtle(context);
+    final surfaceElevated = BkoTheme.getBgSurfaceElevated(context);
+    final textPrimary = BkoTheme.getTextPrimary(context);
+    final textSecondary = BkoTheme.getTextSecondary(context);
+    final accent = BkoTheme.getAccent(context);
+
+    final offer = widget.offer;
+    final isPopular = offer['isPopular'] == true;
+    final description = offer['description']?.toString().trim() ?? '';
+    final features = offer['features'] is List
+        ? (offer['features'] as List)
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : <String>[];
+    final hasDetails = description.isNotEmpty || features.isNotEmpty;
+
+    return StudioCard(
+      borderColor: isPopular ? BkoTheme.brandGold : border,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isPopular) ...[
+                      const StudioStatusBadge(
+                        label: 'Populaire',
+                        tone: StudioBadgeTone.accent,
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+                    Text(
+                      offer['name']?.toString() ?? 'Offre Studio',
+                      style: BkoTheme.fontPoppins(
+                        color: textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: BkoTheme.brandGold.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '${offer['price'] ?? ''} ${offer['unit'] ?? 'FCFA'}',
+                  style: BkoTheme.fontPoppins(
+                    color: accent,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (hasDetails) ...[
+            const SizedBox(height: 12),
+            Material(
+              color: surfaceElevated,
+              borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: _toggleDetails,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _isExpanded
+                              ? 'Masquer les détails'
+                              : 'Voir les détails',
+                          style: BkoTheme.fontPoppins(
+                            color: textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      AnimatedRotation(
+                        turns: _isExpanded ? 0.5 : 0.0,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        child: Icon(
+                          IconsaxPlusLinear.arrow_down_1,
+                          size: 16,
+                          color: textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            AnimatedCrossFade(
+              firstChild: const SizedBox.shrink(),
+              secondChild: Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (description.isNotEmpty) ...[
+                      Text(
+                        description,
+                        style: BkoTheme.fontPoppins(
+                          color: textSecondary,
+                          fontSize: 12.5,
+                          height: 1.4,
+                        ),
+                      ),
+                      if (features.isNotEmpty) const SizedBox(height: 10),
+                    ],
+                    ...features.map(
+                      (f) => Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Icon(
+                                IconsaxPlusLinear.tick_circle,
+                                color: accent,
+                                size: 15,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                f,
+                                style: BkoTheme.fontPoppins(
+                                  color: textPrimary,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              crossFadeState: _isExpanded
+                  ? CrossFadeState.showSecond
+                  : CrossFadeState.showFirst,
+              duration: const Duration(milliseconds: 220),
+              sizeCurve: Curves.easeOutCubic,
+            ),
+          ],
+          const SizedBox(height: 14),
+          StudioPrimaryButton(
+            label: 'Réserver cette formule',
+            icon: IconsaxPlusLinear.calendar_add,
+            onTap: widget.onReserve,
+          ),
+        ],
+      ),
     );
   }
 }
