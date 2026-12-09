@@ -1421,7 +1421,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _categoryChip(String label, String slug, bool selected) => Padding(
-        padding: const EdgeInsets.only(right: 16),
+        padding: const EdgeInsets.only(right: 10),
         child: Semantics(
           selected: selected,
           button: true,
@@ -1429,9 +1429,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onTap: () =>
                 ref.read(homeDataProvider.notifier).selectCategory(slug),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 40),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+              constraints: const BoxConstraints(minHeight: 36),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? BkoTheme.goldAccent
+                      : BkoTheme.getBgSurface(context),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: selected
+                        ? BkoTheme.goldAccent
+                        : BkoTheme.getBorderSubtle(context),
+                  ),
+                ),
                 child: Center(
                   child: Text(
                     label,
@@ -1443,11 +1459,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                     style: BkoTheme.fontLato(
                       fontSize: 12.5,
-                      height: 1.35,
+                      height: 1.25,
                       fontWeight:
-                          selected ? FontWeight.w700 : FontWeight.w500,
+                          selected ? FontWeight.w800 : FontWeight.w600,
                       color: selected
-                          ? BkoTheme.getAccent(context)
+                          ? BkoTheme.onBrand
                           : BkoTheme.getTextSecondary(context),
                     ),
                   ),
@@ -1548,14 +1564,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   : 'Lire cet épisode',
           onPressed: onPlay,
           style: IconButton.styleFrom(
-            backgroundColor: BkoTheme.getBgSurface(context),
-            foregroundColor: BkoTheme.getTextPrimary(context),
+            backgroundColor: BkoTheme.goldAccent,
+            foregroundColor: BkoTheme.onBrand,
             minimumSize: const Size(32, 32),
             maximumSize: const Size(32, 32),
             padding: EdgeInsets.zero,
             tapTargetSize: MaterialTapTargetSize.padded,
           ),
-          icon: Icon(playing ? IconsaxPlusLinear.pause : IconsaxPlusLinear.play,
+          icon: Icon(playing ? IconsaxPlusBold.pause : IconsaxPlusBold.play,
               size: 15),
         )),
       );
@@ -1643,7 +1659,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           : 0,
                       minHeight: 2,
                       backgroundColor: BkoTheme.getBgSurfaceElevated(context),
-                      color: BkoTheme.getAccent(context),
+                      color: BkoTheme.goldAccent,
                     ),
                   ),
                 ],
@@ -1956,11 +1972,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 duration: duration,
                 curve: Curves.easeOutCubic,
                 child: Container(
-                  width: 22,
-                  height: 2,
+                  width: 24,
+                  height: 3,
                   decoration: BoxDecoration(
-                    color: BkoTheme.getAccent(context),
-                    borderRadius: BorderRadius.circular(1),
+                    color: BkoTheme.goldAccent,
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),

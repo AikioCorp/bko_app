@@ -279,7 +279,7 @@ class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
         : Color.lerp(surface, surfaceElevated, 0.35)!;
     final cardBorder = isDark
         ? Color.lerp(borderSubtle, BkoTheme.goldAccent, isEven ? 0.24 : 0.16)!
-        : Color.lerp(borderSubtle, accent, isEven ? 0.22 : 0.14)!;
+        : Color.lerp(borderSubtle, BkoTheme.goldAccent, isEven ? 0.45 : 0.30)!;
 
     final categoryLabel = _extractCategoryName(slide, ep, podcast);
     final title = _cleanText(
@@ -409,18 +409,18 @@ class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 3,
+                              horizontal: 10,
+                              vertical: 3.5,
                             ),
                             decoration: BoxDecoration(
-                              color: accent.withValues(
-                                alpha: isDark ? 0.16 : 0.11,
-                              ),
+                              color: isDark
+                                  ? BkoTheme.goldAccent.withValues(alpha: 0.16)
+                                  : BkoTheme.goldAccent,
                               borderRadius: BorderRadius.circular(999),
                               border: Border.all(
-                                color: accent.withValues(
-                                  alpha: isDark ? 0.30 : 0.22,
-                                ),
+                                color: isDark
+                                    ? BkoTheme.goldAccent.withValues(alpha: 0.32)
+                                    : BkoTheme.goldAccent,
                               ),
                             ),
                             child: Text(
@@ -431,7 +431,9 @@ class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
                                 height: 1.25,
-                                color: accent,
+                                color: isDark
+                                    ? BkoTheme.goldAccent
+                                    : BkoTheme.onBrand,
                               ),
                             ),
                           ),
@@ -638,7 +640,7 @@ class _HeroBannerSliderState extends ConsumerState<HeroBannerSlider>
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(99),
                             color: index == _currentIndex
-                                ? BkoTheme.getAccent(context)
+                                ? BkoTheme.goldAccent
                                 : BkoTheme.getTextMuted(context)
                                     .withValues(alpha: 0.45),
                           ),

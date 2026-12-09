@@ -345,14 +345,28 @@ void main() {
 
     final audio = FakeBkoAudioHandler();
     addTearDown(audio.dispose);
-    String? pushedCategoryRoute;
+    String? pushedRoute;
     final router = GoRouter(routes: [
       GoRoute(path: '/', builder: (_, state) => const ExploreScreen()),
       GoRoute(
         path: '/explore/category/:slug',
         builder: (_, state) {
-          pushedCategoryRoute = '/explore/category/${state.pathParameters['slug']}';
+          pushedRoute = '/explore/category/${state.pathParameters['slug']}';
           return Scaffold(body: Text('Catégorie ${state.pathParameters['slug']}'));
+        },
+      ),
+      GoRoute(
+        path: '/explore/charts',
+        builder: (_, state) {
+          pushedRoute = '/explore/charts';
+          return const Scaffold(body: Text('Page Classements'));
+        },
+      ),
+      GoRoute(
+        path: '/explore/videos',
+        builder: (_, state) {
+          pushedRoute = '/explore/videos';
+          return const Scaffold(body: Text('Page Vidéo'));
         },
       ),
     ]);
@@ -390,7 +404,7 @@ void main() {
     // Tap sur une tuile catégorie ouvre la page dédiée /explore/category/:slug
     await tester.tap(find.text('Business'));
     await tester.pumpAndSettle();
-    expect(pushedCategoryRoute, '/explore/category/business');
+    expect(pushedRoute, '/explore/category/business');
     expect(find.text('Catégorie business'), findsOneWidget);
 
     // Retour vers Explorer -> grille colorée toujours présente
@@ -398,8 +412,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('explore_category_tiles_grid')), findsOneWidget);
 
-    // Tap sur Classements filtre le catalogue sur place et Tout effacer ramène la grille
+    // Tap sur Classements ouvre la page dédiée /explore/charts
     await tester.tap(find.text('Classements'));
+    await tester.pumpAndSettle();
+    expect(pushedRoute, '/explore/charts');
+    expect(find.text('Page Classements'), findsOneWidget);
+
+    router.pop();
+    await tester.pumpAndSettle();
+
+    // Tap sur Vidéo ouvre la page dédiée /explore/videos
+    await tester.tap(find.text('Vidéo'));
+    await tester.pumpAndSettle();
+    expect(pushedRoute, '/explore/videos');
+    expect(find.text('Page Vidéo'), findsOneWidget);
+
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('explore_category_tiles_grid')), findsOneWidget);
+
+    // Recherche texte bascule en résultats et Tout effacer ramène la grille
+    await tester.enterText(find.byType(TextField), 'Business');
+    await tester.pump(const Duration(milliseconds: 450));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('explore_category_tiles_grid')), findsNothing);
     expect(find.text('Épisode Business Bamako'), findsOneWidget);

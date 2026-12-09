@@ -29,16 +29,24 @@ class ExploreTileDescriptor {
 
   bool get isCategory => categorySlug != null && categorySlug!.isNotEmpty;
   bool get isLanguage => langCode != null && langCode!.isNotEmpty;
+  bool get isCharts => !isCategory && !isLanguage && sortOrder == 'popular';
+  bool get isVideos => !isCategory && !isLanguage && videoOnly;
+  bool get hasDedicatedCollection =>
+      isCategory || isLanguage || isCharts || isVideos;
 
   String get heroTag {
     if (isCategory) return 'explore-hero-category-${categorySlug!.toLowerCase()}';
     if (isLanguage) return 'explore-hero-language-${langCode!.toLowerCase()}';
+    if (isCharts) return 'explore-hero-charts';
+    if (isVideos) return 'explore-hero-videos';
     return 'explore-hero-special-${title.toLowerCase()}';
   }
 
   String get favoriteKey {
     if (isCategory) return 'category:${categorySlug!.toLowerCase()}';
     if (isLanguage) return 'language:${langCode!.toLowerCase()}';
+    if (isCharts) return 'special:charts';
+    if (isVideos) return 'special:videos';
     return 'special:${title.toLowerCase()}';
   }
 }
@@ -280,26 +288,34 @@ ExploreTileDescriptor resolveLanguageTileDescriptor(
   }
 }
 
+ExploreTileDescriptor resolveChartsTileDescriptor() {
+  return const ExploreTileDescriptor(
+    title: 'Classements',
+    icon: IconsaxPlusBold.crown_1,
+    startColor: Color(0xFFD97706),
+    endColor: Color(0xFF92400E),
+    sortOrder: 'popular',
+  );
+}
+
+ExploreTileDescriptor resolveVideosTileDescriptor() {
+  return const ExploreTileDescriptor(
+    title: 'Vidéo',
+    icon: IconsaxPlusBold.video_play,
+    startColor: Color(0xFFE11D48),
+    endColor: Color(0xFF9F1239),
+    videoOnly: true,
+  );
+}
+
 /// Construit la liste complète des tuiles affichées sur la grille Explorer.
 List<ExploreTileDescriptor> buildExploreTiles({
   required List<dynamic> categories,
   required List<dynamic> languages,
 }) {
   final curated = <ExploreTileDescriptor>[
-    const ExploreTileDescriptor(
-      title: 'Classements',
-      icon: IconsaxPlusBold.crown_1,
-      startColor: Color(0xFFD97706),
-      endColor: Color(0xFF92400E),
-      sortOrder: 'popular',
-    ),
-    const ExploreTileDescriptor(
-      title: 'Vidéo',
-      icon: IconsaxPlusBold.video_play,
-      startColor: Color(0xFFE11D48),
-      endColor: Color(0xFF9F1239),
-      videoOnly: true,
-    ),
+    resolveChartsTileDescriptor(),
+    resolveVideosTileDescriptor(),
     ExploreTileDescriptor(
       title: 'Actualité & Médias',
       icon: IconsaxPlusBold.global,

@@ -17,10 +17,11 @@ import '../shell/shell_providers.dart';
 import 'explore_favorites_provider.dart';
 import 'explore_tiles_config.dart';
 
-enum ExploreCollectionKind { category, language }
+enum ExploreCollectionKind { category, language, charts, videos }
 
-/// Page dédiée façon Apple Podcasts pour une catégorie (`/explore/category/:slug`)
-/// ou une langue (`/explore/language/:code`).
+/// Page dédiée façon Apple Podcasts pour une catégorie (`/explore/category/:slug`),
+/// une langue (`/explore/language/:code`), les classements (`/explore/charts`)
+/// ou les vidéos (`/explore/videos`).
 ///
 /// Toutes les sections sont dérivées exclusivement des vraies données renvoyées
 /// par l'API : aucune section vide ni remplissage artificiel n'est affiché.
@@ -50,6 +51,18 @@ class ExploreCollectionScreen extends ConsumerStatefulWidget {
   })  : kind = ExploreCollectionKind.language,
         identifier = code;
 
+  const ExploreCollectionScreen.charts({
+    super.key,
+    this.initialTile,
+  })  : kind = ExploreCollectionKind.charts,
+        identifier = 'charts';
+
+  const ExploreCollectionScreen.videos({
+    super.key,
+    this.initialTile,
+  })  : kind = ExploreCollectionKind.videos,
+        identifier = 'videos';
+
   @override
   ConsumerState<ExploreCollectionScreen> createState() =>
       _ExploreCollectionScreenState();
@@ -62,6 +75,7 @@ class _ExploreCollectionScreenState
 
   List<Map<String, dynamic>> _popularPodcasts = const [];
   List<Map<String, dynamic>> _recentPodcasts = const [];
+  List<Map<String, dynamic>> _trendingPodcasts = const [];
   List<Map<String, dynamic>> _popularEpisodes = const [];
   List<Map<String, dynamic>> _recentEpisodes = const [];
   List<Map<String, dynamic>> _videoEpisodes = const [];
@@ -103,15 +117,22 @@ class _ExploreCollectionScreenState
       }
       return widget.initialTile!;
     }
-    return widget.kind == ExploreCollectionKind.category
-        ? resolveCategoryTileDescriptor(
-            widget.identifier,
-            categories: _allCategories,
-          )
-        : resolveLanguageTileDescriptor(
-            widget.identifier,
-            languages: _allLanguages,
-          );
+    switch (widget.kind) {
+      case ExploreCollectionKind.category:
+        return resolveCategoryTileDescriptor(
+          widget.identifier,
+          categories: _allCategories,
+        );
+      case ExploreCollectionKind.language:
+        return resolveLanguageTileDescriptor(
+          widget.identifier,
+          languages: _allLanguages,
+        );
+      case ExploreCollectionKind.charts:
+        return resolveChartsTileDescriptor();
+      case ExploreCollectionKind.videos:
+        return resolveVideosTileDescriptor();
+    }
   }
 
   List<Map<String, dynamic>> _extractList(dynamic raw) {
@@ -139,6 +160,15 @@ class _ExploreCollectionScreenState
     }
 
     try {
+      if (widget.kind == ExploreCollectionKind.charts) {
+        await _loadChartsData(forceRefresh: forceRefresh);
+        return;
+      }
+      if (widget.kind == ExploreCollectionKind.videos) {
+        await _loadVideosData(forceRefresh: forceRefresh);
+        return;
+      }
+
       final isCat = widget.kind == ExploreCollectionKind.category;
       final idParam = Uri.encodeQueryComponent(widget.identifier);
 
@@ -202,6 +232,7 @@ class _ExploreCollectionScreenState
       setState(() {
         _popularPodcasts = popPodcasts;
         _recentPodcasts = recPodcasts;
+        _trendingPodcasts = const [];
         _popularEpisodes = popEpisodes;
         _recentEpisodes = recEpisodes;
         _videoEpisodes = videos;
@@ -218,6 +249,189 @@ class _ExploreCollectionScreenState
         _isLoading = false;
       });
     }
+  }
+
+  int _followerCountOf(Map<String, dynamic> pod) {
+    final direct = (pod['followersCount'] as num?)?.toInt();
+    if (direct != null) return direct;
+    final nested = (pod['_count']?['followers'] as num?)?.toInt() ??
+        (pod['_count']?['subscriptions'] as num?)?.toInt();
+    return nested ?? 0;
+  }
+
+  Future<void> _loadChartsData({bool forceRefresh = false}) async {
+    final results = await Future.wait<dynamic>([
+      BkoApi.get('/podcasts?sort=popular&limit=30&hasContent=true',
+              bypassCache: forceRefresh)
+          .catchError((_) => null),
+      BkoApi.get('/episodes/catalog?sort=popular&limit=30',
+              bypassCache: forceRefresh)
+          .catchError((_) => null),
+      BkoApi.get('/trending?country=all', bypassCache: forceRefresh)
+          .catchError((_) => null),
+      BkoApi.get('/podcasts?sort=recent&limit=20&hasContent=true',
+              bypassCache: forceRefresh)
+          .catchError((_) => null),
+      BkoApi.get('/explore', bypassCache: forceRefresh)
+          .catchError((_) => null),
+    ]);
+
+    if (!mounted) return;
+
+    final popPodcasts = _extractList(results[0]);
+    final popEpisodes = _extractList(results[1]);
+    final rawTrending = _extractList(results[2]);
+    final recPodcasts = _extractList(results[3]);
+    final exploreRaw = results[4];
+
+    // Tendances / Les plus suivies : priorité à /trending, complété par les
+    // émissions les plus suivies (triées par abonnés si renseigné) sans doublon.
+    final trending = <Map<String, dynamic>>[];
+    final seenTrending = <String>{};
+    for (final item in rawTrending) {
+      final hasPodcastShape =
+          '${item['name'] ?? ''}'.trim().isNotEmpty && item['podcast'] == null;
+      if (!hasPodcastShape) continue;
+      final key = '${item['id'] ?? item['slug'] ?? ''}';
+      if (key.isNotEmpty && !seenTrending.add(key)) continue;
+      trending.add(item);
+    }
+
+    if (trending.isEmpty) {
+      final combined = <Map<String, dynamic>>[];
+      final seen = <String>{};
+      for (final pod in [...popPodcasts, ...recPodcasts]) {
+        final key = '${pod['id'] ?? pod['slug'] ?? ''}';
+        if (key.isNotEmpty && !seen.add(key)) continue;
+        combined.add(pod);
+      }
+      final withFollowers =
+          combined.where((p) => _followerCountOf(p) > 0).toList();
+      if (withFollowers.isNotEmpty) {
+        withFollowers
+            .sort((a, b) => _followerCountOf(b).compareTo(_followerCountOf(a)));
+        trending.addAll(withFollowers);
+      } else {
+        trending.addAll(recPodcasts.isNotEmpty ? recPodcasts : popPodcasts);
+      }
+    }
+
+    List<dynamic> categories = _allCategories;
+    List<dynamic> languages = _allLanguages;
+    if (exploreRaw is Map) {
+      categories = (exploreRaw['categories'] as List?) ?? categories;
+      languages = (exploreRaw['languages'] as List?) ?? languages;
+    }
+
+    final allFailed = results[0] == null &&
+        results[1] == null &&
+        results[2] == null &&
+        results[3] == null;
+
+    setState(() {
+      _popularPodcasts = popPodcasts;
+      _recentPodcasts = recPodcasts;
+      _trendingPodcasts = trending;
+      _popularEpisodes = popEpisodes;
+      _recentEpisodes = const [];
+      _videoEpisodes = const [];
+      _allCategories = categories;
+      _allLanguages = languages;
+      _errorMessage =
+          allFailed ? 'Impossible de charger les classements.' : null;
+      _isLoading = false;
+    });
+  }
+
+  Future<void> _loadVideosData({bool forceRefresh = false}) async {
+    final results = await Future.wait<dynamic>([
+      BkoApi.get('/episodes/catalog?hasVideo=true&sort=popular&limit=40',
+              bypassCache: forceRefresh)
+          .catchError((_) => null),
+      BkoApi.get('/episodes/catalog?hasVideo=true&sort=recent&limit=30',
+              bypassCache: forceRefresh)
+          .catchError((_) => null),
+      BkoApi.get('/podcasts?sort=popular&limit=50&hasContent=true',
+              bypassCache: forceRefresh)
+          .catchError((_) => null),
+      BkoApi.get('/explore', bypassCache: forceRefresh)
+          .catchError((_) => null),
+    ]);
+
+    if (!mounted) return;
+
+    final rawPopVideos = _extractList(results[0]);
+    final rawRecVideos = _extractList(results[1]);
+    final allPopPodcasts = _extractList(results[2]);
+    final exploreRaw = results[3];
+
+    // Filtrage strict sur la présence réelle d'une source vidéo exploitable.
+    final popVideos = rawPopVideos
+        .where((ep) => BkoApi.extractVideoUrl(ep) != null)
+        .toList();
+    final recVideos = rawRecVideos
+        .where((ep) => BkoApi.extractVideoUrl(ep) != null)
+        .toList();
+
+    // Index des émissions complètes (avec catégories, langue, _count...) pour
+    // enrichir les émissions dérivées des épisodes vidéo.
+    final podcastById = <String, Map<String, dynamic>>{};
+    final podcastBySlug = <String, Map<String, dynamic>>{};
+    for (final p in allPopPodcasts) {
+      final id = '${p['id'] ?? ''}'.trim();
+      final slug = '${p['slug'] ?? ''}'.trim().toLowerCase();
+      if (id.isNotEmpty) podcastById[id] = p;
+      if (slug.isNotEmpty) podcastBySlug[slug] = p;
+    }
+
+    // Top Émissions Vidéo : émissions uniques extraites des vrais épisodes vidéo.
+    final videoShows = <Map<String, dynamic>>[];
+    final seenShows = <String>{};
+    for (final ep in [...popVideos, ...recVideos]) {
+      final rawPod = ep['podcast'];
+      if (rawPod is! Map) continue;
+      final podMap = Map<String, dynamic>.from(rawPod);
+      final id = '${podMap['id'] ?? ep['podcastId'] ?? ''}'.trim();
+      final slug = '${podMap['slug'] ?? ''}'.trim().toLowerCase();
+      final key = id.isNotEmpty ? id : slug;
+      if (key.isEmpty || !seenShows.add(key)) continue;
+
+      final enriched = podcastById[id] ?? podcastBySlug[slug];
+      if (enriched != null) {
+        videoShows.add(enriched);
+      } else {
+        // Rattacher aussi la catégorie directe de l'épisode si le podcast n'en
+        // embarque pas encore.
+        if (podMap['categories'] == null && ep['category'] is Map) {
+          podMap['categories'] = [
+            {'category': ep['category']},
+          ];
+        }
+        videoShows.add(podMap);
+      }
+    }
+
+    List<dynamic> categories = _allCategories;
+    List<dynamic> languages = _allLanguages;
+    if (exploreRaw is Map) {
+      categories = (exploreRaw['categories'] as List?) ?? categories;
+      languages = (exploreRaw['languages'] as List?) ?? languages;
+    }
+
+    final allFailed = results[0] == null && results[1] == null;
+
+    setState(() {
+      _popularPodcasts = videoShows;
+      _recentPodcasts = const [];
+      _trendingPodcasts = const [];
+      _popularEpisodes = popVideos;
+      _recentEpisodes = recVideos;
+      _videoEpisodes = popVideos.isNotEmpty ? popVideos : recVideos;
+      _allCategories = categories;
+      _allLanguages = languages;
+      _errorMessage = allFailed ? 'Impossible de charger les vidéos.' : null;
+      _isLoading = false;
+    });
   }
 
   /// Regroupe les émissions d'une page langue par leurs vraies catégories actives.
@@ -375,6 +589,11 @@ class _ExploreCollectionScreenState
           .toList();
     }
 
+    if (widget.kind == ExploreCollectionKind.charts ||
+        widget.kind == ExploreCollectionKind.videos) {
+      return tiles.where((t) => t.isCategory).toList();
+    }
+
     // Sur une page langue : proposer les autres langues puis les catégories.
     final otherLanguages = tiles
         .where((t) =>
@@ -460,10 +679,13 @@ class _ExploreCollectionScreenState
 
     final hasAnyContent = _popularPodcasts.isNotEmpty ||
         _recentPodcasts.isNotEmpty ||
+        _trendingPodcasts.isNotEmpty ||
         _popularEpisodes.isNotEmpty ||
-        _recentEpisodes.isNotEmpty;
+        _recentEpisodes.isNotEmpty ||
+        _videoEpisodes.isNotEmpty;
 
-    final activeCatGroups = widget.kind == ExploreCollectionKind.language
+    final activeCatGroups = (widget.kind == ExploreCollectionKind.language ||
+            widget.kind == ExploreCollectionKind.videos)
         ? _buildActiveCategoryGroups()
         : const <_CategoryGroup>[];
     final subthemes = widget.kind == ExploreCollectionKind.category
@@ -483,9 +705,19 @@ class _ExploreCollectionScreenState
     final statsParts = <String>[
       if (_popularPodcasts.isNotEmpty)
         '${_popularPodcasts.length} émission${_popularPodcasts.length > 1 ? 's' : ''}',
-      if (_popularEpisodes.isNotEmpty)
+      if (widget.kind == ExploreCollectionKind.videos &&
+          _videoEpisodes.isNotEmpty)
+        '${_videoEpisodes.length} vidéo${_videoEpisodes.length > 1 ? 's' : ''}'
+      else if (_popularEpisodes.isNotEmpty)
         '${_popularEpisodes.length} épisode${_popularEpisodes.length > 1 ? 's' : ''}',
     ];
+
+    final badgeLabel = switch (widget.kind) {
+      ExploreCollectionKind.category => 'Catégorie',
+      ExploreCollectionKind.language => 'Langue',
+      ExploreCollectionKind.charts => 'Classements',
+      ExploreCollectionKind.videos => 'Vidéo',
+    };
 
     return Scaffold(
       backgroundColor: bgObsidian,
@@ -630,78 +862,71 @@ class _ExploreCollectionScreenState
                                 ),
                               ),
                             ),
-                            SafeArea(
-                              bottom: false,
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(20, 56, 20, 48),
-                                child: ClipRect(
-                                  child: OverflowBox(
-                                    alignment: Alignment.bottomLeft,
-                                    minHeight: 0,
-                                    maxHeight: double.infinity,
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 10, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: BkoTheme.mediaScrim
-                                              .withValues(alpha: 0.30),
-                                          borderRadius:
-                                              BorderRadius.circular(999),
-                                          border: Border.all(
-                                            color: BkoTheme.onMedia
-                                                .withValues(alpha: 0.2),
-                                          ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              tile.icon,
-                                              size: 13,
-                                              color: BkoTheme.onMedia,
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              widget.kind ==
-                                                      ExploreCollectionKind
-                                                          .category
-                                                  ? 'Catégorie'
-                                                  : 'Langue',
-                                              style: BkoTheme.fontLato(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w800,
-                                                color: BkoTheme.onMedia,
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                if (constraints.maxHeight < 140 ||
+                                    constraints.maxWidth < 260) {
+                                  return const SizedBox.shrink();
+                                }
+                                return SafeArea(
+                                  bottom: false,
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        20, 56, 20, 48),
+                                    child: Align(
+                                      alignment: Alignment.bottomLeft,
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 10, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: BkoTheme.mediaScrim
+                                                  .withValues(alpha: 0.30),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              border: Border.all(
+                                                color: BkoTheme.onMedia
+                                                    .withValues(alpha: 0.2),
                                               ),
                                             ),
-                                            if (statsParts.isNotEmpty) ...[
-                                              Flexible(
-                                                child: Text(
-                                                  ' • ${statsParts.join(' • ')}',
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: BkoTheme.fontLato(
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: BkoTheme.onMedia
-                                                        .withValues(alpha: 0.86),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  tile.icon,
+                                                  size: 13,
+                                                  color: BkoTheme.onMedia,
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Flexible(
+                                                  child: Text(
+                                                    statsParts.isNotEmpty
+                                                        ? '$badgeLabel • ${statsParts.join(' • ')}'
+                                                        : badgeLabel,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: BkoTheme.fontLato(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: BkoTheme.onMedia,
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ],
+                                    ),
                                   ),
-                                  ),
-                                ),
-                              ),
+                                );
+                              },
                             ),
                           ],
                         ),
@@ -855,88 +1080,176 @@ class _ExploreCollectionScreenState
                     ),
                   ),
 
-                // 2. Classement des séries (1, 2, 3…) — colonnes de 3
-                if (_popularPodcasts.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: _buildRankedShowsSection(
-                      context,
-                      title: 'Classement des séries',
-                      podcasts: _popularPodcasts,
-                    ),
-                  ),
-
-                // 3. Sur page Langue : regroupement par catégories actives
-                if (widget.kind == ExploreCollectionKind.language &&
-                    activeCatGroups.isNotEmpty)
-                  for (final group in activeCatGroups)
+                if (widget.kind == ExploreCollectionKind.charts) ...[
+                  // 2. Classements — Top Émissions (1, 2, 3…)
+                  if (_popularPodcasts.isNotEmpty)
                     SliverToBoxAdapter(
-                      child: _buildShowsCarouselSection(
+                      child: _buildRankedShowsSection(
                         context,
-                        sectionKey: Key('lang_category_group_${group.slug}'),
-                        title: group.name,
-                        podcasts: group.podcasts,
-                        onSeeAll: () {
-                          final targetTile = resolveCategoryTileDescriptor(
-                            group.slug,
-                            nameOverride: group.name,
-                            categories: _allCategories,
-                          );
-                          context.push(
-                            '/explore/category/${Uri.encodeComponent(group.slug)}',
-                            extra: targetTile,
-                          );
-                        },
+                        title: 'Top Émissions',
+                        podcasts: _popularPodcasts,
                       ),
                     ),
 
-                // 4. Sur page Catégorie : Les indispensables (émissions populaires)
-                if (widget.kind == ExploreCollectionKind.category &&
-                    essentialPodcasts.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: _buildShowsCarouselSection(
-                      context,
-                      sectionKey: const Key('category_essentials_section'),
-                      title: 'Les indispensables',
-                      podcasts: essentialPodcasts,
+                  // 3. Classements — Top Épisodes (colonnes de 3)
+                  if (_popularEpisodes.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _buildEpisodesColumnsSection(
+                        context,
+                        sectionKey: const Key('collection_popular_episodes'),
+                        title: 'Top Épisodes',
+                        episodes: _popularEpisodes,
+                      ),
                     ),
-                  ),
 
-                // 5. Épisodes populaires (colonnes de 3 façon Apple Podcasts)
-                if (_popularEpisodes.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: _buildEpisodesColumnsSection(
-                      context,
-                      sectionKey: const Key('collection_popular_episodes'),
-                      title: 'Épisodes populaires',
-                      episodes: _popularEpisodes,
+                  // 4. Classements — Tendances & les plus suivies
+                  if (_trendingPodcasts.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _buildShowsCarouselSection(
+                        context,
+                        sectionKey: const Key('charts_trending_shows_section'),
+                        title: 'Tendances & les plus suivies',
+                        podcasts: _trendingPodcasts,
+                      ),
                     ),
-                  ),
-
-                // 6. Nouveautés (colonnes de 3)
-                if (_recentEpisodes.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: _buildEpisodesColumnsSection(
-                      context,
-                      sectionKey: const Key('collection_recent_episodes'),
-                      title: 'Nouveautés',
-                      episodes: _recentEpisodes,
+                ] else if (widget.kind == ExploreCollectionKind.videos) ...[
+                  // 2. Vidéo — Top Émissions Vidéo (1, 2, 3…)
+                  if (_popularPodcasts.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _buildRankedShowsSection(
+                        context,
+                        title: 'Top Émissions Vidéo',
+                        podcasts: _popularPodcasts,
+                      ),
                     ),
-                  ),
 
-                // 7. Vidéos (uniquement si des vidéos réelles existent)
-                if (_videoEpisodes.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: _buildVideosSection(
-                      context,
-                      episodes: _videoEpisodes,
+                  // 3. Vidéo — Épisodes Vidéo populaires (cartes 16:9)
+                  if (_videoEpisodes.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _buildVideosSection(
+                        context,
+                        title: 'Épisodes Vidéo populaires',
+                        episodes: _videoEpisodes,
+                      ),
                     ),
-                  ),
 
-                // 8. Sous-thèmes réels (ex. Religion avec ses vraies sous-sections)
-                for (final sub in subthemes)
-                  SliverToBoxAdapter(
-                    child: _buildSubthemeBlock(context, sub),
-                  ),
+                  // 4. Vidéo — Nouveautés Vidéo (colonnes de 3)
+                  if (_recentEpisodes.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _buildEpisodesColumnsSection(
+                        context,
+                        sectionKey: const Key('collection_recent_episodes'),
+                        title: 'Nouveautés Vidéo',
+                        episodes: _recentEpisodes,
+                      ),
+                    ),
+
+                  // 5. Vidéo — Regroupement par catégories ayant des vidéos
+                  if (activeCatGroups.isNotEmpty)
+                    for (final group in activeCatGroups)
+                      SliverToBoxAdapter(
+                        child: _buildShowsCarouselSection(
+                          context,
+                          sectionKey: Key('video_category_group_${group.slug}'),
+                          title: group.name,
+                          podcasts: group.podcasts,
+                          onSeeAll: () {
+                            final targetTile = resolveCategoryTileDescriptor(
+                              group.slug,
+                              nameOverride: group.name,
+                              categories: _allCategories,
+                            );
+                            context.push(
+                              '/explore/category/${Uri.encodeComponent(group.slug)}',
+                              extra: targetTile,
+                            );
+                          },
+                        ),
+                      ),
+                ] else ...[
+                  // 2. Classement des séries (1, 2, 3…) — colonnes de 3
+                  if (_popularPodcasts.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _buildRankedShowsSection(
+                        context,
+                        title: 'Classement des séries',
+                        podcasts: _popularPodcasts,
+                      ),
+                    ),
+
+                  // 3. Sur page Langue : regroupement par catégories actives
+                  if (widget.kind == ExploreCollectionKind.language &&
+                      activeCatGroups.isNotEmpty)
+                    for (final group in activeCatGroups)
+                      SliverToBoxAdapter(
+                        child: _buildShowsCarouselSection(
+                          context,
+                          sectionKey: Key('lang_category_group_${group.slug}'),
+                          title: group.name,
+                          podcasts: group.podcasts,
+                          onSeeAll: () {
+                            final targetTile = resolveCategoryTileDescriptor(
+                              group.slug,
+                              nameOverride: group.name,
+                              categories: _allCategories,
+                            );
+                            context.push(
+                              '/explore/category/${Uri.encodeComponent(group.slug)}',
+                              extra: targetTile,
+                            );
+                          },
+                        ),
+                      ),
+
+                  // 4. Sur page Catégorie : Les indispensables (émissions populaires)
+                  if (widget.kind == ExploreCollectionKind.category &&
+                      essentialPodcasts.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _buildShowsCarouselSection(
+                        context,
+                        sectionKey: const Key('category_essentials_section'),
+                        title: 'Les indispensables',
+                        podcasts: essentialPodcasts,
+                      ),
+                    ),
+
+                  // 5. Épisodes populaires (colonnes de 3 façon Apple Podcasts)
+                  if (_popularEpisodes.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _buildEpisodesColumnsSection(
+                        context,
+                        sectionKey: const Key('collection_popular_episodes'),
+                        title: 'Épisodes populaires',
+                        episodes: _popularEpisodes,
+                      ),
+                    ),
+
+                  // 6. Nouveautés (colonnes de 3)
+                  if (_recentEpisodes.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _buildEpisodesColumnsSection(
+                        context,
+                        sectionKey: const Key('collection_recent_episodes'),
+                        title: 'Nouveautés',
+                        episodes: _recentEpisodes,
+                      ),
+                    ),
+
+                  // 7. Vidéos (uniquement si des vidéos réelles existent)
+                  if (_videoEpisodes.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _buildVideosSection(
+                        context,
+                        episodes: _videoEpisodes,
+                      ),
+                    ),
+
+                  // 8. Sous-thèmes réels (ex. Religion avec ses vraies sous-sections)
+                  for (final sub in subthemes)
+                    SliverToBoxAdapter(
+                      child: _buildSubthemeBlock(context, sub),
+                    ),
+                ],
 
                 // 9. Explorez plus de catégories en bas
                 if (exploreMore.isNotEmpty)
@@ -1083,18 +1396,35 @@ class _ExploreCollectionScreenState
         child: Row(
           children: [
             SizedBox(
-              width: 24,
-              child: Text(
-                '$rank',
-                textAlign: TextAlign.center,
-                style: BkoTheme.fontPoppins(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: rank <= 3
-                      ? BkoTheme.getAccent(context)
-                      : textSec,
-                ),
-              ),
+              width: 26,
+              child: rank <= 3
+                  ? Container(
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: BkoTheme.goldAccent,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '$rank',
+                        textAlign: TextAlign.center,
+                        style: BkoTheme.fontPoppins(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: BkoTheme.onBrand,
+                        ),
+                      ),
+                    )
+                  : Text(
+                      '$rank',
+                      textAlign: TextAlign.center,
+                      style: BkoTheme.fontPoppins(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: textSec,
+                      ),
+                    ),
             ),
             const SizedBox(width: 8),
             ClipRRect(
@@ -1303,7 +1633,6 @@ class _ExploreCollectionScreenState
     final border = BkoTheme.getBorderSubtle(context);
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
-    final accent = BkoTheme.getAccent(context);
 
     final active = ref.watch(activeEpisodeProvider);
     final epId = '${ep['id'] ?? ''}';
@@ -1389,12 +1718,9 @@ class _ExploreCollectionScreenState
               child: Container(
                 width: 34,
                 height: 34,
-                decoration: BoxDecoration(
-                  color: isCurrentPlaying
-                      ? accent
-                      : BkoTheme.getBgSurfaceElevated(context),
+                decoration: const BoxDecoration(
+                  color: BkoTheme.goldAccent,
                   shape: BoxShape.circle,
-                  border: Border.all(color: border),
                 ),
                 alignment: Alignment.center,
                 child: Icon(
@@ -1402,7 +1728,7 @@ class _ExploreCollectionScreenState
                       ? IconsaxPlusBold.pause
                       : IconsaxPlusBold.play,
                   size: 16,
-                  color: isCurrentPlaying ? BkoTheme.onBrand : accent,
+                  color: BkoTheme.onBrand,
                 ),
               ),
             ),
@@ -1412,9 +1738,10 @@ class _ExploreCollectionScreenState
     );
   }
 
-  /// Carrousel 16:9 pour les épisodes vidéo réels de la catégorie/langue.
+  /// Carrousel 16:9 pour les épisodes vidéo réels de la collection.
   Widget _buildVideosSection(
     BuildContext context, {
+    String title = 'Vidéos',
     required List<Map<String, dynamic>> episodes,
   }) {
     final surface = BkoTheme.getBgSurface(context);
@@ -1426,7 +1753,7 @@ class _ExploreCollectionScreenState
       key: const Key('collection_videos_section'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildSectionHeader(context, title: 'Vidéos'),
+        _buildSectionHeader(context, title: title),
         SizedBox(
           height: 204,
           child: ListView.separated(
@@ -1613,6 +1940,10 @@ class _ExploreCollectionScreenState
                       '/explore/language/${Uri.encodeComponent(t.langCode!)}',
                       extra: t,
                     );
+                  } else if (t.isCharts) {
+                    context.push('/explore/charts', extra: t);
+                  } else if (t.isVideos) {
+                    context.push('/explore/videos', extra: t);
                   }
                 },
                 child: ClipRRect(

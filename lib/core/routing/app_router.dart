@@ -286,6 +286,22 @@ final appRouter = GoRouter(
           ),
         ),
         GoRoute(
+          path: '/explore/charts',
+          builder: (context, state) => ExploreCollectionScreen.charts(
+            initialTile: state.extra is ExploreTileDescriptor
+                ? state.extra as ExploreTileDescriptor
+                : null,
+          ),
+        ),
+        GoRoute(
+          path: '/explore/videos',
+          builder: (context, state) => ExploreCollectionScreen.videos(
+            initialTile: state.extra is ExploreTileDescriptor
+                ? state.extra as ExploreTileDescriptor
+                : null,
+          ),
+        ),
+        GoRoute(
           path: '/discovery/sections/:sectionId',
           builder: (context, state) => SectionDiscoveryScreen(
             sectionId: state.pathParameters['sectionId'] ?? '',

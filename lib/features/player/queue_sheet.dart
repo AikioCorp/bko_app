@@ -30,7 +30,7 @@ class QueueSheet extends ConsumerWidget {
     final textSec = BkoTheme.getTextSecondary(context);
     final textMut = BkoTheme.getTextMuted(context);
     final handleColor = isDark ? Colors.white24 : Colors.black12;
-    final goldContrast = isDark ? BkoTheme.goldAccent : const Color(0xFFB45309);
+    final goldContrast = BkoTheme.getAccent(context);
 
     return Container(
       constraints: BoxConstraints(

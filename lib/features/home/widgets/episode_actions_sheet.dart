@@ -327,7 +327,7 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
     final textSec = BkoTheme.getTextSecondary(context);
     final handleColor =
         isDark ? BkoTheme.getBorderStrong(context) : Colors.black12;
-    final goldContrast = isDark ? BkoTheme.goldAccent : const Color(0xFFB45309);
+    final goldContrast = BkoTheme.getAccent(context);
 
     return Container(
       constraints:

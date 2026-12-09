@@ -652,7 +652,7 @@ class DownloadsScreen extends ConsumerWidget {
                         style: BkoTheme.fontPoppins(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
-                          color: isCurrent ? BkoTheme.goldAccent : textPri,
+                          color: isCurrent ? BkoTheme.getAccent(context) : textPri,
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -736,10 +736,10 @@ class DownloadsScreen extends ConsumerWidget {
                   episodeSlug: task.episodeSlug,
                   size: 34,
                   iconSize: 20,
-                  backgroundColor: BkoTheme.goldAccent.withValues(alpha: 0.15),
+                  backgroundColor: BkoTheme.goldAccent,
                   activeBackgroundColor: BkoTheme.goldAccent,
-                  iconColor: BkoTheme.goldAccent,
-                  activeIconColor: Colors.black,
+                  iconColor: BkoTheme.onBrand,
+                  activeIconColor: BkoTheme.onBrand,
                 ),
 
                 // Bouton Menu d'actions (Grand lecteur, Podcast, Supprimer)

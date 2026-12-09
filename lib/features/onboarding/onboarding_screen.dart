@@ -117,7 +117,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     const brandGold = BkoTheme.brandGold;
     final primaryBtnBg = BkoTheme.getPrimaryButtonBg(context);
-    final primaryBtnFg = isDark ? BkoTheme.onBrand : BkoTheme.onMedia;
+    final primaryBtnFg = BkoTheme.getPrimaryButtonText(context);
     final overlayStyle =
         isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark;
 

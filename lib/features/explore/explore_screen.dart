@@ -400,6 +400,14 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       );
       return;
     }
+    if (tile.isCharts) {
+      context.push('/explore/charts', extra: tile);
+      return;
+    }
+    if (tile.isVideos) {
+      context.push('/explore/videos', extra: tile);
+      return;
+    }
     setState(() {
       _browseExplicitlyExited = true;
       _query = '';
@@ -822,7 +830,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                   label: tile.title,
                   child: BkoBounceable(
                     onTap: () => _applyBrowseTile(tile),
-                    child: (tile.isCategory || tile.isLanguage)
+                    child: tile.hasDedicatedCollection
                         ? Hero(
                             tag: tile.heroTag,
                             child: Material(
@@ -934,7 +942,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             style: BkoTheme.fontLato(
               fontSize: 12,
               fontWeight: isSelected ? FontWeight.w900 : FontWeight.w700,
-              color: isSelected ? BkoTheme.goldAccent : BkoTheme.getTextPrimary(context),
+              color: isSelected ? BkoTheme.getAccent(context) : BkoTheme.getTextPrimary(context),
             ),
           ),
           if (isSelected)

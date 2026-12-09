@@ -655,9 +655,13 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 16, vertical: 14),
                     decoration: BoxDecoration(
-                      color: BkoTheme.getBgSurface(context),
+                      color: _isFollowing
+                          ? BkoTheme.goldAccent
+                          : BkoTheme.getBgSurface(context),
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: borderSub),
+                      border: Border.all(
+                        color: _isFollowing ? BkoTheme.goldAccent : borderSub,
+                      ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -666,7 +670,7 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
                           _isFollowing
                               ? IconsaxPlusBold.tick_circle
                               : IconsaxPlusLinear.add_circle,
-                          color: _isFollowing ? BkoTheme.goldAccent : textPri,
+                          color: _isFollowing ? BkoTheme.onBrand : textPri,
                           size: 18,
                         ),
                         const SizedBox(width: 6),
@@ -675,7 +679,7 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
                           style: BkoTheme.fontLato(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
-                            color: _isFollowing ? BkoTheme.goldAccent : textPri,
+                            color: _isFollowing ? BkoTheme.onBrand : textPri,
                           ),
                         ),
                       ],
@@ -738,7 +742,7 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
                   initialValue: _episodeType,
                   onSelected: (value) => _changeEpisodeFilter(type: value),
                   icon: Icon(IconsaxPlusLinear.filter,
-                    color: _episodeType == 'ALL' ? textSec : BkoTheme.goldAccent, size: 20),
+                    color: _episodeType == 'ALL' ? textSec : BkoTheme.getAccent(context), size: 20),
                   itemBuilder: (_) => ['ALL', 'AUDIO', 'VIDEO'].map((type) => CheckedPopupMenuItem<String>(
                     value: type, checked: _episodeType == type,
                     child: Text(type == 'ALL' ? 'Tous les formats' : type == 'AUDIO' ? 'Audio' : 'Vidéo'),
