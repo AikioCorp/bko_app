@@ -45,6 +45,7 @@ class _UserTasteOnboardingScreenState
   final Set<String> _selectedLanguageCodes = {};
   final Set<String> _selectedTopicIds = {};
   final Set<String> _selectedPodcastIds = {};
+  String _podcastSearchQuery = '';
 
   @override
   void initState() {
@@ -114,6 +115,26 @@ class _UserTasteOnboardingScreenState
       _selectedLanguageCodes.retainAll(_languages.map((item) => item['code'].toString()));
       _selectedTopicIds.retainAll(_topics.map((item) => item['id'].toString()));
       _selectedPodcastIds.retainAll(_podcasts.map((item) => item['id'].toString()));
+
+      // Pré-sélectionner la langue de l'appareil par défaut (hors mode édition)
+      if (!widget.isEditing && _selectedLanguageCodes.isEmpty && _languages.isNotEmpty) {
+        final deviceLang =
+            WidgetsBinding.instance.platformDispatcher.locale.languageCode.toLowerCase();
+        Map<String, dynamic>? match;
+        for (final lang in _languages) {
+          if (lang['code']?.toString().toLowerCase() == deviceLang) {
+            match = lang;
+            break;
+          }
+        }
+        match ??= _languages.cast<Map<String, dynamic>?>().firstWhere(
+              (l) => l?['code']?.toString().toLowerCase() == 'fr',
+              orElse: () => null,
+            );
+        if (match != null && match['code'] != null) {
+          _selectedLanguageCodes.add(match['code'].toString());
+        }
+      }
       // Si mode édition, charger les préférences existantes de l'utilisateur
       if (widget.isEditing) {
         final auth = ref.read(authProvider);
@@ -665,8 +686,96 @@ class _UserTasteOnboardingScreenState
     );
   }
 
+  // --- CLASSEMENT DYNAMIQUE DES ÉMISSIONS SELON LANGUES, THÈMES ET RECHERCHE ---
+  List<({Map<String, dynamic> podcast, String? matchBadge})> _rankedPodcasts() {
+    final langSet = _selectedLanguageCodes.map((e) => e.toLowerCase()).toSet();
+    final selectedTopics = _topics
+        .where((t) => _selectedTopicIds.contains(t['id']?.toString()))
+        .map((t) => (
+              id: t['id']?.toString() ?? '',
+              name: t['name']?.toString() ?? '',
+              lower: (t['name']?.toString() ?? '').toLowerCase(),
+            ))
+        .toList();
+    final q = _podcastSearchQuery.trim().toLowerCase();
+
+    final scored = <({Map<String, dynamic> podcast, int score, int pop, String? matchBadge})>[];
+
+    for (final p in _podcasts) {
+      if (q.isNotEmpty) {
+        final hay =
+            '${p['name'] ?? ''} ${p['title'] ?? ''} ${p['description'] ?? ''}'.toLowerCase();
+        if (!hay.contains(q)) continue;
+      }
+
+      final primaryLang =
+          (p['primaryLanguageCode'] ?? p['primaryLanguage']?['code'] ?? '')
+              .toString()
+              .toLowerCase();
+      final langMatch = langSet.isNotEmpty && primaryLang.isNotEmpty && langSet.contains(primaryLang);
+
+      final pTopicIds = <String>{};
+      final pTopicWords = StringBuffer()
+        ..write((p['name'] ?? '').toString().toLowerCase())
+        ..write(' ')
+        ..write((p['description'] ?? '').toString().toLowerCase());
+
+      if (p['topics'] is List) {
+        for (final item in (p['topics'] as List)) {
+          if (item is Map) {
+            final tid = (item['topicId'] ?? item['topic']?['id'] ?? item['id'])?.toString();
+            if (tid != null) pTopicIds.add(tid);
+            final tname = (item['topic']?['name'] ?? item['name'])?.toString();
+            if (tname != null) pTopicWords.write(' ${tname.toLowerCase()}');
+          }
+        }
+      }
+      if (p['categories'] is List) {
+        for (final item in (p['categories'] as List)) {
+          if (item is Map) {
+            final cid = (item['categoryId'] ?? item['category']?['id'] ?? item['id'])?.toString();
+            if (cid != null) pTopicIds.add(cid);
+            final cname = (item['category']?['name'] ?? item['name'])?.toString();
+            if (cname != null) pTopicWords.write(' ${cname.toLowerCase()}');
+          }
+        }
+      }
+
+      final textHay = pTopicWords.toString();
+      String? matchedTopicName;
+      for (final t in selectedTopics) {
+        if (pTopicIds.contains(t.id) || (t.lower.length >= 3 && textHay.contains(t.lower))) {
+          matchedTopicName = t.name;
+          break;
+        }
+      }
+
+      int score = 0;
+      if (langMatch) score += 3;
+      if (matchedTopicName != null) score += 4;
+      final followers = (p['_count']?['followers'] as num?)?.toInt() ?? 0;
+      final episodes = (p['_count']?['episodes'] as num?)?.toInt() ?? 0;
+      final pop = followers * 2 + episodes;
+
+      String? badge = matchedTopicName;
+      if (badge == null && langMatch) {
+        badge = p['primaryLanguage']?['name']?.toString();
+      }
+
+      scored.add((podcast: p, score: score, pop: pop, matchBadge: badge));
+    }
+
+    scored.sort((a, b) {
+      final s = b.score.compareTo(a.score);
+      return s != 0 ? s : b.pop.compareTo(a.pop);
+    });
+
+    return scored.map((e) => (podcast: e.podcast, matchBadge: e.matchBadge)).toList();
+  }
+
   // --- ÉTAPE 3 : ÉMISSIONS À SUIVRE ---
   Widget _buildPodcastsStep() {
+    final ranked = _rankedPodcasts();
     return SingleChildScrollView(
       key: const ValueKey('step_podcasts'),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -674,7 +783,9 @@ class _UserTasteOnboardingScreenState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Émissions recommandées',
+            _selectedTopicIds.isNotEmpty || _selectedLanguageCodes.isNotEmpty
+                ? 'Émissions sélectionnées pour vous'
+                : 'Émissions recommandées',
             style: BkoTheme.fontPoppins(
               fontSize: 20,
               fontWeight: FontWeight.w800,
@@ -683,7 +794,7 @@ class _UserTasteOnboardingScreenState
           ),
           const SizedBox(height: 6),
           Text(
-            'Suivez vos premières émissions pour que leurs nouveaux épisodes apparaissent directement dans votre flux.',
+            'Classées selon vos langues et centres d\'intérêt. Suivez vos premières émissions pour les retrouver dans votre flux.',
             style: BkoTheme.fontPoppins(
               fontSize: 13,
               fontWeight: FontWeight.w400,
@@ -691,8 +802,43 @@ class _UserTasteOnboardingScreenState
               color: BkoTheme.getTextSecondary(context),
             ),
           ),
-          const SizedBox(height: 20),
-          if (_podcasts.isEmpty)
+          const SizedBox(height: 14),
+          TextField(
+            onChanged: (v) => setState(() => _podcastSearchQuery = v),
+            style: BkoTheme.fontPoppins(
+              fontSize: 13,
+              color: BkoTheme.getTextPrimary(context),
+            ),
+            decoration: InputDecoration(
+              hintText: 'Rechercher une émission...',
+              hintStyle: BkoTheme.fontPoppins(
+                fontSize: 13,
+                color: BkoTheme.getTextMuted(context),
+              ),
+              prefixIcon: Icon(
+                IconsaxPlusLinear.search_normal_1,
+                size: 18,
+                color: BkoTheme.getTextMuted(context),
+              ),
+              filled: true,
+              fillColor: BkoTheme.getBgSurface(context),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: BkoTheme.getBorderSubtle(context)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: BkoTheme.getBorderSubtle(context)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: BkoTheme.goldAccent, width: 1.5),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (ranked.isEmpty)
             Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
@@ -701,7 +847,9 @@ class _UserTasteOnboardingScreenState
                 border: Border.all(color: BkoTheme.getBorderSubtle(context)),
               ),
               child: Text(
-                'Aucune émission avec des épisodes disponible pour le moment. Vous pourrez suivre des émissions depuis l\'accueil à tout moment.',
+                _podcastSearchQuery.trim().isNotEmpty
+                    ? 'Aucune émission ne correspond à votre recherche.'
+                    : 'Aucune émission avec des épisodes disponible pour le moment. Vous pourrez suivre des émissions depuis l\'accueil à tout moment.',
                 textAlign: TextAlign.center,
                 style: BkoTheme.fontPoppins(
                   fontSize: 13,
@@ -713,10 +861,11 @@ class _UserTasteOnboardingScreenState
             ListView.separated(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: _podcasts.length,
+              itemCount: ranked.length,
               separatorBuilder: (_, __) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
-                final p = _podcasts[index];
+                final p = ranked[index].podcast;
+                final matchBadge = ranked[index].matchBadge;
                 final id = p['id']?.toString() ?? '';
                 final name = p['name']?.toString() ?? 'Émission';
                 final desc = p['description']?.toString() ?? '';
@@ -777,6 +926,26 @@ class _UserTasteOnboardingScreenState
                                 color: BkoTheme.getTextPrimary(context),
                               ),
                             ),
+                            if (matchBadge != null && matchBadge.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: BkoTheme.goldAccent.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  matchBadge,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: BkoTheme.fontPoppins(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: BkoTheme.getAccent(context),
+                                  ),
+                                ),
+                              ),
+                            ],
                             if (epCount != null && epCount > 0) ...[
                               const SizedBox(height: 2),
                               Row(
