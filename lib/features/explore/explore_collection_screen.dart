@@ -635,13 +635,16 @@ class _ExploreCollectionScreenState
                               child: Padding(
                                 padding:
                                     const EdgeInsets.fromLTRB(20, 56, 20, 48),
-                                child: Align(
-                                  alignment: Alignment.bottomLeft,
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
+                                child: ClipRect(
+                                  child: OverflowBox(
+                                    alignment: Alignment.bottomLeft,
+                                    minHeight: 0,
+                                    maxHeight: double.infinity,
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
                                       Container(
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 10, vertical: 4),
@@ -677,13 +680,17 @@ class _ExploreCollectionScreenState
                                               ),
                                             ),
                                             if (statsParts.isNotEmpty) ...[
-                                              Text(
-                                                ' • ${statsParts.join(' • ')}',
-                                                style: BkoTheme.fontLato(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: BkoTheme.onMedia
-                                                      .withValues(alpha: 0.86),
+                                              Flexible(
+                                                child: Text(
+                                                  ' • ${statsParts.join(' • ')}',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: BkoTheme.fontLato(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: BkoTheme.onMedia
+                                                        .withValues(alpha: 0.86),
+                                                  ),
                                                 ),
                                               ),
                                             ],
@@ -691,6 +698,7 @@ class _ExploreCollectionScreenState
                                         ),
                                       ),
                                     ],
+                                  ),
                                   ),
                                 ),
                               ),
