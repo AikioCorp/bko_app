@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../core/routing/deep_link_config.dart';
 import '../../../core/network/bko_api.dart';
 import '../../../core/theme/bko_theme.dart';
 import '../../../core/utils/html_entity_decoder.dart';
@@ -175,7 +176,10 @@ class _EpisodeActionsSheetState extends ConsumerState<EpisodeActionsSheet> {
     Navigator.pop(context);
     // ignore: deprecated_member_use
     await Share.share(
-      'https://bamakopodcast.studio/podcasts/$podcastSlug/episodes/$episodeSlug',
+      BkoDeepLinks.episodeShareUrl(
+        podcastSlug: podcastSlug,
+        episodeSlug: episodeSlug,
+      ),
     );
   }
 

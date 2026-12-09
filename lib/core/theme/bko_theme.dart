@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 class BkoTheme {
   // Signature Gold/Yellow Accent (Exact web #FFBF00)
   static const Color goldAccent = Color(0xFFFFBF00);
+  static const Color brandGold = goldAccent;
   static const Color goldAccentHover = Color(0xFFFFCF33);
   static const Color successColor = Color(0xFF10B981);
   static const Color onMedia = Color(0xFFFFFFFF);

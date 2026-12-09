@@ -522,7 +522,7 @@ void main() {
       await tester.enterText(
           fields.at(1), 'Description complète de l\'épisode.');
       await tester.enterText(
-          fields.at(2), 'https://cdn.bamakopodcast.com/ep7.mp3');
+          fields.at(2), 'https://cdn.bamakopodcast.studio/ep7.mp3');
       await tester.enterText(fields.at(5), '2');
       await tester.enterText(fields.at(6), '7');
 

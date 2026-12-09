@@ -40,23 +40,40 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="true" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Schéma personnalisé bamakopodcast:// -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="bko" android:host="podcast" />
+                <data android:scheme="bamakopodcast" />
             </intent-filter>
+            <!-- Schéma historique bko:// -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="bko" />
+            </intent-filter>
+            <!-- Android App Links : https://bamakopodcast.studio & https://www.bamakopodcast.studio -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="bamakopodcast.com" android:pathPrefix="/podcasts" />
-                <data android:scheme="https" android:host="bamakopodcast.studio" android:pathPrefix="/podcasts" />
-                <data android:scheme="https" android:host="www.bamakopodcast.studio" android:pathPrefix="/podcasts" />
+                <data android:scheme="https" />
+                <data android:host="bamakopodcast.studio" />
+                <data android:host="www.bamakopodcast.studio" />
+                <data android:pathPrefix="/podcasts" />
+                <data android:pathPrefix="/episodes" />
+                <data android:pathPrefix="/explore" />
+                <data android:pathPrefix="/categories" />
+                <data android:pathPrefix="/app" />
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/network/bko_api.dart';
+import '../../core/routing/deep_link_config.dart';
 import '../../core/theme/bko_theme.dart';
 import '../../core/utils/html_entity_decoder.dart';
 import '../../core/widgets/app_back_button.dart';
@@ -118,10 +119,15 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
   Future<void> _loadEpisodeFromApi() async {
     try {
       final token = ref.read(authProvider).token;
-      final data = await BkoApi.get(
-        '/podcasts/${Uri.encodeComponent(widget.podcastSlug)}/episodes/${Uri.encodeComponent(widget.episodeSlug)}',
-        token: token,
-      );
+      dynamic data;
+      if (widget.podcastSlug.trim().isNotEmpty) {
+        data = await BkoApi.get(
+          '/podcasts/${Uri.encodeComponent(widget.podcastSlug)}/episodes/${Uri.encodeComponent(widget.episodeSlug)}',
+          token: token,
+        );
+      } else {
+        data = await _resolveEpisodeBySlugOrId(widget.episodeSlug, token: token);
+      }
       if (data is! Map) throw const ApiException('Épisode introuvable.');
       final episode = Map<String, dynamic>.from(data);
       final podcast = episode['podcast'] is Map
@@ -247,12 +253,62 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
     }
   }
 
+  Future<dynamic> _resolveEpisodeBySlugOrId(
+    String episodeSlugOrId, {
+    String? token,
+  }) async {
+    final cleanKey = episodeSlugOrId.trim();
+    if (cleanKey.isEmpty) {
+      throw const ApiException('Épisode introuvable.');
+    }
+
+    try {
+      final direct = await BkoApi.get(
+        '/episodes/${Uri.encodeComponent(cleanKey)}',
+        token: token,
+      );
+      if (direct is Map) return direct;
+    } catch (_) {
+      // Fallback via le catalogue d'épisodes si l'API n'expose pas /episodes/:slug directement.
+    }
+
+    final catalog = await BkoApi.get(
+      '/episodes/catalog?q=${Uri.encodeComponent(cleanKey)}&limit=10',
+      token: token,
+    );
+    final items = catalog is Map && catalog['items'] is List
+        ? (catalog['items'] as List)
+        : (catalog is List ? catalog : const <dynamic>[]);
+
+    for (final raw in items) {
+      if (raw is! Map) continue;
+      final epSlug = '${raw['slug'] ?? ''}'.trim();
+      final epId = '${raw['id'] ?? ''}'.trim();
+      if (epSlug == cleanKey || epId == cleanKey) {
+        final podcast = raw['podcast'] is Map ? raw['podcast'] as Map : null;
+        final pSlug = '${podcast?['slug'] ?? ''}'.trim();
+        if (pSlug.isNotEmpty && epSlug.isNotEmpty) {
+          return BkoApi.get(
+            '/podcasts/${Uri.encodeComponent(pSlug)}/episodes/${Uri.encodeComponent(epSlug)}',
+            token: token,
+          );
+        }
+        return raw;
+      }
+    }
+
+    throw const ApiException('Épisode introuvable.');
+  }
+
   Future<void> _shareEpisode() async {
-    final episodeSlug = _episode?['slug'] ?? widget.episodeSlug;
-    final podcastSlug = _podcast?['slug'] ?? widget.podcastSlug;
+    final episodeSlug = '${_episode?['slug'] ?? widget.episodeSlug}';
+    final podcastSlug = '${_podcast?['slug'] ?? widget.podcastSlug}';
     // ignore: deprecated_member_use
     await Share.share(
-      'https://bamakopodcast.studio/podcasts/$podcastSlug/episodes/$episodeSlug',
+      BkoDeepLinks.episodeShareUrl(
+        podcastSlug: podcastSlug,
+        episodeSlug: episodeSlug,
+      ),
     );
   }
 

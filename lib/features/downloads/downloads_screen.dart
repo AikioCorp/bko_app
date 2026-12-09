@@ -22,6 +22,7 @@ class DownloadsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tasks = ref.watch(downloadProvider);
     final notifier = ref.read(downloadProvider.notifier);
+    final smartSettings = ref.watch(smartDownloadSettingsProvider);
 
     final completedTasks = tasks.where((t) => t.status == DownloadStatus.completed).toList();
     final inProgressTasks = tasks
@@ -57,19 +58,19 @@ class DownloadsScreen extends ConsumerWidget {
             tooltip: 'Synchroniser avec le compte',
             onPressed: () async {
               BkoHaptics.light();
-              await notifier.syncRemoteQueue();
+              await notifier.syncAll();
               if (context.mounted) {
                 BkoToast.showSuccess(
                   context,
                   title: 'Synchronisation terminée',
-                  message: 'Vos téléchargements sont synchronisés.',
+                  message: 'File distante et téléchargements intelligents à jour.',
                 );
               }
             },
           ),
           IconButton(
             icon: Icon(IconsaxPlusLinear.setting_4, color: BkoTheme.getAccent(context), size: 20),
-            tooltip: 'Téléchargements intelligents',
+            tooltip: 'Téléchargement intelligent',
             onPressed: () => _openSmartSettingsSheet(context, ref, notifier),
           ),
           if (completedTasks.isNotEmpty)
@@ -99,19 +100,19 @@ class DownloadsScreen extends ConsumerWidget {
       body: RefreshIndicator(
         color: BkoTheme.goldAccent,
         backgroundColor: surface,
-        onRefresh: () => notifier.syncRemoteQueue(),
+        onRefresh: () => notifier.syncAll(),
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
           children: [
-            // Smart Downloads Status Banner
+            // Téléchargement intelligent Status Banner
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: surface,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: notifier.smartSettings.smartDownloadsEnabled
-                      ? BkoTheme.goldAccent.withValues(alpha: 0.35)
+                  color: smartSettings.enabled
+                      ? BkoTheme.getAccent(context).withValues(alpha: 0.35)
                       : border,
                 ),
               ),
@@ -121,7 +122,7 @@ class DownloadsScreen extends ConsumerWidget {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: BkoTheme.goldAccent.withValues(alpha: 0.15),
+                      color: BkoTheme.getAccent(context).withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Icon(IconsaxPlusLinear.magicpen, color: BkoTheme.getAccent(context), size: 20),
@@ -133,30 +134,34 @@ class DownloadsScreen extends ConsumerWidget {
                       children: [
                         Row(
                           children: [
-                            Text(
-                              'Smart Downloads',
-                              style: BkoTheme.fontPoppins(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: textPri,
+                            Flexible(
+                              child: Text(
+                                'Téléchargement intelligent',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: BkoTheme.fontPoppins(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: textPri,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: notifier.smartSettings.smartDownloadsEnabled
-                                    ? Colors.green.withValues(alpha: 0.15)
+                                color: smartSettings.enabled
+                                    ? BkoTheme.getSuccess(context).withValues(alpha: 0.15)
                                     : textSec.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
-                                notifier.smartSettings.smartDownloadsEnabled ? 'ACTIF' : 'INACTIF',
-                                style: TextStyle(
+                                smartSettings.enabled ? 'ACTIF' : 'INACTIF',
+                                style: BkoTheme.fontLato(
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w800,
-                                  color: notifier.smartSettings.smartDownloadsEnabled
-                                      ? Colors.greenAccent
+                                  color: smartSettings.enabled
+                                      ? BkoTheme.getSuccess(context)
                                       : textSec,
                                 ),
                               ),
@@ -165,7 +170,9 @@ class DownloadsScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Stockage utilisé : ${notifier.formattedTotalStorage}',
+                          smartSettings.enabled
+                              ? '${smartSettings.episodesPerShow} ép./émission • ${smartSettings.wifiOnly ? "Wi-Fi" : "Tout réseau"} • ${notifier.formattedTotalStorage}'
+                              : 'Stockage utilisé : ${notifier.formattedTotalStorage}',
                           style: BkoTheme.fontLato(fontSize: 11.5, color: textSec),
                         ),
                       ],
@@ -174,7 +181,7 @@ class DownloadsScreen extends ConsumerWidget {
                   TextButton(
                     onPressed: () => _openSmartSettingsSheet(context, ref, notifier),
                     style: TextButton.styleFrom(
-                      foregroundColor: BkoTheme.goldAccent,
+                      foregroundColor: BkoTheme.getAccent(context),
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     ),
                     child: const Text('Gérer', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
@@ -1066,19 +1073,29 @@ class DownloadsScreen extends ConsumerWidget {
       elevation: 0,
       isScrollControlled: true,
       builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final settings = notifier.smartSettings;
+        return Consumer(
+          builder: (context, sheetRef, _) {
+            final settings = sheetRef.watch(smartDownloadSettingsProvider);
+            final smartNotifier =
+                sheetRef.read(smartDownloadSettingsProvider.notifier);
             final textPri = BkoTheme.getTextPrimary(ctx);
             final textSec = BkoTheme.getTextSecondary(ctx);
             final surface = BkoTheme.getBgSurfaceElevated(ctx);
+            final surfaceCard = BkoTheme.getBgSurface(ctx);
             final border = BkoTheme.getBorderSubtle(ctx);
+            final accent = BkoTheme.getAccent(ctx);
 
             return Container(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 36),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                16,
+                20,
+                MediaQuery.of(ctx).padding.bottom + 24,
+              ),
               decoration: BoxDecoration(
                 color: surface,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(24)),
                 border: Border.all(color: border),
               ),
               child: Column(
@@ -1089,7 +1106,7 @@ class DownloadsScreen extends ConsumerWidget {
                     child: Container(
                       width: 40,
                       height: 4,
-                      margin: const EdgeInsets.only(bottom: 20),
+                      margin: const EdgeInsets.only(bottom: 18),
                       decoration: BoxDecoration(
                         color: textSec.withValues(alpha: 0.3),
                         borderRadius: BorderRadius.circular(2),
@@ -1098,12 +1115,12 @@ class DownloadsScreen extends ConsumerWidget {
                   ),
                   Row(
                     children: [
-                      const Icon(IconsaxPlusLinear.magicpen, color: BkoTheme.goldAccent, size: 22),
+                      Icon(IconsaxPlusLinear.magicpen, color: accent, size: 22),
                       const SizedBox(width: 10),
                       Text(
-                        'Smart Downloads',
+                        'Téléchargement intelligent',
                         style: BkoTheme.fontPoppins(
-                          fontSize: 18,
+                          fontSize: 17.5,
                           fontWeight: FontWeight.w700,
                           color: textPri,
                         ),
@@ -1112,92 +1129,164 @@ class DownloadsScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Gestion automatisée du stockage inspirée de Netflix et Apple Podcasts.',
+                    'Prépare automatiquement les derniers épisodes de vos émissions suivies et libère l’espace après écoute.',
                     style: BkoTheme.fontLato(fontSize: 12.5, color: textSec),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 16),
 
-                  // 1. Activer Smart Downloads
+                  // 1. Activer
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    activeThumbColor: BkoTheme.goldAccent,
+                    activeThumbColor: accent,
+                    activeTrackColor: accent.withValues(alpha: 0.3),
                     title: Text(
-                      'Activer les téléchargements intelligents',
-                      style: BkoTheme.fontLato(fontSize: 13.5, fontWeight: FontWeight.bold, color: textPri),
+                      'Activer le téléchargement intelligent',
+                      style: BkoTheme.fontLato(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: textPri,
+                      ),
                     ),
                     subtitle: Text(
-                      'Automatise le téléchargement et la suppression pour optimiser votre espace.',
+                      'Télécharge les nouveaux épisodes non écoutés de vos podcasts suivis.',
                       style: BkoTheme.fontLato(fontSize: 11.5, color: textSec),
                     ),
-                    value: settings.smartDownloadsEnabled,
+                    value: settings.enabled,
                     onChanged: (val) async {
-                      await notifier.updateSmartSettings(smartDownloadsEnabled: val);
-                      setSheetState(() {});
+                      BkoHaptics.selection();
+                      await smartNotifier.updateSettings(enabled: val);
+                      if (val) {
+                        notifier.runSmartDownloads();
+                      }
                     },
                   ),
                   Divider(color: border, height: 1),
 
-                  // 2. Télécharger l'épisode suivant
+                  // 2. Wi-Fi uniquement
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    activeThumbColor: BkoTheme.goldAccent,
+                    activeThumbColor: accent,
+                    activeTrackColor: accent.withValues(alpha: 0.3),
                     title: Text(
-                      'Télécharger l\'épisode suivant',
-                      style: BkoTheme.fontLato(fontSize: 13.5, fontWeight: FontWeight.bold, color: textPri),
+                      'Wi-Fi uniquement',
+                      style: BkoTheme.fontLato(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: textPri,
+                      ),
                     ),
                     subtitle: Text(
-                      'Télécharge automatiquement le prochain épisode dès que vous finissez une écoute.',
-                      style: BkoTheme.fontLato(fontSize: 11.5, color: textSec),
-                    ),
-                    value: settings.autoDownloadNext,
-                    onChanged: settings.smartDownloadsEnabled
-                        ? (val) async {
-                            await notifier.updateSmartSettings(autoDownloadNext: val);
-                            setSheetState(() {});
-                          }
-                        : null,
-                  ),
-                  Divider(color: border, height: 1),
-
-                  // 3. Supprimer après écoute
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeThumbColor: BkoTheme.goldAccent,
-                    title: Text(
-                      'Supprimer après écoute complète',
-                      style: BkoTheme.fontLato(fontSize: 13.5, fontWeight: FontWeight.bold, color: textPri),
-                    ),
-                    subtitle: Text(
-                      'Libère instantanément le stockage de votre téléphone une fois l\'épisode terminé.',
-                      style: BkoTheme.fontLato(fontSize: 11.5, color: textSec),
-                    ),
-                    value: settings.autoDeleteCompleted,
-                    onChanged: settings.smartDownloadsEnabled
-                        ? (val) async {
-                            await notifier.updateSmartSettings(autoDeleteCompleted: val);
-                            setSheetState(() {});
-                          }
-                        : null,
-                  ),
-                  Divider(color: border, height: 1),
-
-                  // 4. Télécharger uniquement en Wi-Fi
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeThumbColor: BkoTheme.goldAccent,
-                    title: Text(
-                      'Télécharger uniquement en Wi-Fi',
-                      style: BkoTheme.fontLato(fontSize: 13.5, fontWeight: FontWeight.bold, color: textPri),
-                    ),
-                    subtitle: Text(
-                      'Préserve vos données mobiles lors des téléchargements.',
+                      'Préserve vos données mobiles lors des téléchargements automatiques.',
                       style: BkoTheme.fontLato(fontSize: 11.5, color: textSec),
                     ),
                     value: settings.wifiOnly,
-                    onChanged: (val) async {
-                      await notifier.updateSmartSettings(wifiOnly: val);
-                      setSheetState(() {});
-                    },
+                    onChanged: settings.enabled
+                        ? (val) {
+                            BkoHaptics.selection();
+                            smartNotifier.updateSettings(wifiOnly: val);
+                          }
+                        : null,
+                  ),
+                  Divider(color: border, height: 1),
+
+                  // 3. Supprimer les épisodes déjà écoutés
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeThumbColor: accent,
+                    activeTrackColor: accent.withValues(alpha: 0.3),
+                    title: Text(
+                      'Supprimer les épisodes déjà écoutés',
+                      style: BkoTheme.fontLato(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: textPri,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Libère automatiquement l’espace dès qu’un épisode est terminé.',
+                      style: BkoTheme.fontLato(fontSize: 11.5, color: textSec),
+                    ),
+                    value: settings.autoDeletePlayed,
+                    onChanged: settings.enabled
+                        ? (val) {
+                            BkoHaptics.selection();
+                            smartNotifier.updateSettings(autoDeletePlayed: val);
+                          }
+                        : null,
+                  ),
+                  Divider(color: border, height: 1),
+                  const SizedBox(height: 14),
+
+                  // 4. Nombre d'épisodes récents par émission suivie (1, 2 ou 3)
+                  AnimatedOpacity(
+                    duration: const Duration(milliseconds: 180),
+                    opacity: settings.enabled ? 1.0 : 0.48,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Épisodes récents par émission suivie',
+                          style: BkoTheme.fontLato(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.bold,
+                            color: textPri,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [1, 2, 3].map((count) {
+                            final isSelected =
+                                settings.episodesPerShow == count;
+                            return Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  right: count < 3 ? 8 : 0,
+                                ),
+                                child: BkoBounceable(
+                                  onTap: settings.enabled
+                                      ? () {
+                                          BkoHaptics.selection();
+                                          smartNotifier.updateSettings(
+                                            episodesPerShow: count,
+                                          );
+                                        }
+                                      : null,
+                                  child: AnimatedContainer(
+                                    duration:
+                                        const Duration(milliseconds: 180),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isSelected
+                                          ? accent.withValues(alpha: 0.16)
+                                          : surfaceCard,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: isSelected ? accent : border,
+                                        width: isSelected ? 1.4 : 1.0,
+                                      ),
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        '$count épisode${count > 1 ? 's' : ''}',
+                                        style: BkoTheme.fontLato(
+                                          fontSize: 12.5,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w800
+                                              : FontWeight.w600,
+                                          color: isSelected ? accent : textSec,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
                   ),
 
                   const SizedBox(height: 16),
@@ -1205,17 +1294,24 @@ class DownloadsScreen extends ConsumerWidget {
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: BkoTheme.getBgSurface(ctx),
+                      color: surfaceCard,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: border),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Espace utilisé :', style: BkoTheme.fontLato(fontSize: 12, color: textSec)),
+                        Text(
+                          'Espace utilisé :',
+                          style: BkoTheme.fontLato(fontSize: 12, color: textSec),
+                        ),
                         Text(
                           notifier.formattedTotalStorage,
-                          style: BkoTheme.fontLato(fontSize: 13, fontWeight: FontWeight.bold, color: BkoTheme.getAccent(context)),
+                          style: BkoTheme.fontLato(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: accent,
+                          ),
                         ),
                       ],
                     ),

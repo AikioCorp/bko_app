@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import '../../core/analytics/bko_posthog.dart';
+import '../../core/services/app_review_service.dart';
 import '../../core/widgets/app_header_actions.dart';
 
 import 'package:flutter/material.dart';
@@ -6,7 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../core/network/bko_api.dart';
+import '../../core/routing/deep_link_config.dart';
 import '../../core/theme/bko_theme.dart';
 import '../../core/utils/html_entity_decoder.dart';
 import '../../core/widgets/app_back_button.dart';
@@ -326,6 +331,14 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
             title: 'Abonné à l’émission',
             message: _podcast?['name'] ?? widget.slug,
           );
+          final activeEp = ref.read(activeEpisodeProvider);
+          final isPlaybackActive =
+              activeEp.isPlaying || activeEp.isPlaybackActive;
+          unawaited(
+            ref.read(appReviewServiceProvider).recordShowFollowed(
+                  isPlaybackActive: isPlaybackActive,
+                ),
+          );
         } else {
           BkoToast.showInfo(
             context,
@@ -484,6 +497,9 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
             icon: Icon(IconsaxPlusLinear.share, color: textPri, size: 20),
             onPressed: () {
               BkoHaptics.select();
+              final podcastSlug = '${_podcast?['slug'] ?? widget.slug}';
+              // ignore: deprecated_member_use
+              Share.share(BkoDeepLinks.podcastShareUrl(podcastSlug));
             },
           ),
           const NetflixSheetCloseButton(),

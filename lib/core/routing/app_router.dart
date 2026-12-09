@@ -46,6 +46,7 @@ import '../../features/settings/about_screen.dart';
 import '../../features/settings/become_creator_screen.dart';
 import '../../features/auth/suspended_screen.dart';
 import '../widgets/netflix_detail_sheet.dart';
+import 'deep_link_config.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey =
     GlobalKey<NavigatorState>(debugLabel: 'rootNav');
@@ -55,6 +56,10 @@ final GlobalKey<NavigatorState> shellNavigatorKey =
 final appRouter = GoRouter(
   navigatorKey: rootNavigatorKey,
   initialLocation: '/splash',
+  redirect: (context, state) => BkoDeepLinks.resolveGoRouterRedirect(state.uri),
+  errorBuilder: (context, state) => const SubpageAudioShell(
+    child: HomeScreen(),
+  ),
   routes: [
     GoRoute(
         path: "/support",
@@ -74,7 +79,27 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/onboarding',
-      builder: (context, state) => const OnboardingScreen(),
+      pageBuilder: (context, state) {
+        final disableAnimations = MediaQuery.disableAnimationsOf(context);
+        return CustomTransitionPage<void>(
+          key: state.pageKey,
+          child: const OnboardingScreen(),
+          transitionDuration:
+              disableAnimations ? Duration.zero : const Duration(milliseconds: 280),
+          reverseTransitionDuration:
+              disableAnimations ? Duration.zero : const Duration(milliseconds: 220),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            if (disableAnimations) return child;
+            return FadeTransition(
+              opacity: CurvedAnimation(
+                parent: animation,
+                curve: Curves.easeOut,
+              ),
+              child: child,
+            );
+          },
+        );
+      },
     ),
     GoRoute(
       path: '/login',
@@ -156,6 +181,23 @@ final appRouter = GoRouter(
           child: SubpageAudioShell(
             child: EpisodeDetailsScreen(
               podcastSlug: slug,
+              episodeSlug: episodeSlug,
+            ),
+          ),
+        );
+      },
+    ),
+    GoRoute(
+      path: '/episodes/:episodeSlug',
+      parentNavigatorKey: rootNavigatorKey,
+      pageBuilder: (context, state) {
+        final episodeSlug = state.pathParameters['episodeSlug'] ?? '';
+        return buildNetflixDetailPage(
+          key: state.pageKey,
+          name: state.name,
+          child: SubpageAudioShell(
+            child: EpisodeDetailsScreen(
+              podcastSlug: '',
               episodeSlug: episodeSlug,
             ),
           ),

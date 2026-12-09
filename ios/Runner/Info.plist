@@ -73,6 +73,8 @@
 	</dict>
 	<key>GIDClientID</key>
 	<string>336909810836-mptue6hd4k11mmi2iue5q7nlomnq4aa1.apps.googleusercontent.com</string>
+	<key>FlutterDeepLinkingEnabled</key>
+	<true/>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -82,6 +84,7 @@
 			<string>studio.bamakopodcast.app</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>bamakopodcast</string>
 				<string>bko</string>
 				<string>com.googleusercontent.apps.336909810836-mptue6hd4k11mmi2iue5q7nlomnq4aa1</string>
 			</array>

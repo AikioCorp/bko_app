@@ -16,6 +16,7 @@ import '../auth/auth_controller.dart';
 import '../home/recommendation_providers.dart';
 import '../player/bko_audio_handler.dart';
 import '../../core/network/bko_telemetry.dart';
+import '../../core/services/app_review_service.dart';
 import '../../core/utils/html_entity_decoder.dart';
 import '../downloads/download_manager.dart';
 
@@ -733,6 +734,10 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
     if (finishedEpisodeId.isNotEmpty) {
       _lastCompletedEpisodeId = finishedEpisodeId;
     }
+
+    final reviewService =
+        _ref?.read(appReviewServiceProvider) ?? AppReviewService.instance;
+    unawaited(reviewService.recordCompletedListen(isPlaybackActive: false));
 
     if (state.queue.isNotEmpty) {
       return playNextInQueue();

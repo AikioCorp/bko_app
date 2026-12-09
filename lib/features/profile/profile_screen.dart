@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import '../../core/widgets/app_header_actions.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -7,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import '../../core/network/bko_api.dart';
+import '../../core/services/app_review_service.dart';
 import '../../core/theme/bko_theme.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
@@ -1211,6 +1213,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             title: 'Préférences & réglages de l\'application',
             icon: IconsaxPlusLinear.setting_2,
             onTap: () => context.push('/settings/playback'),
+          ),
+          const SizedBox(height: 12),
+          _buildFooterButton(
+            context,
+            title: 'Noter Bamako Podcast',
+            icon: IconsaxPlusLinear.star_1,
+            onTap: () => unawaited(
+              ref.read(appReviewServiceProvider).openStoreListingOrReview(),
+            ),
           ),
           const SizedBox(height: 12),
           _buildFooterButton(

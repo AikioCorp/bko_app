@@ -2,14 +2,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter/material.dart';
 import '../../core/network/bko_api.dart';
 import '../auth/auth_controller.dart';
 import '../shell/shell_providers.dart';
+import 'smart_download_provider.dart';
 import 'widgets/download_limit_modal.dart';
+
+export 'smart_download_provider.dart';
 
 /// Exception levée lorsqu'un utilisateur non connecté tente de télécharger plus d'un épisode.
 class DownloadLimitException implements Exception {
@@ -26,51 +29,6 @@ enum DownloadStatus {
   completed,
   error,
   unsupported,
-}
-
-/// Paramètres de téléchargements intelligents (style Netflix & Apple Podcasts)
-class SmartDownloadSettings {
-  final bool smartDownloadsEnabled;
-  final bool autoDeleteCompleted;
-  final bool autoDownloadNext;
-  final bool wifiOnly;
-
-  const SmartDownloadSettings({
-    this.smartDownloadsEnabled = true,
-    this.autoDeleteCompleted = true,
-    this.autoDownloadNext = true,
-    this.wifiOnly = false,
-  });
-
-  SmartDownloadSettings copyWith({
-    bool? smartDownloadsEnabled,
-    bool? autoDeleteCompleted,
-    bool? autoDownloadNext,
-    bool? wifiOnly,
-  }) {
-    return SmartDownloadSettings(
-      smartDownloadsEnabled: smartDownloadsEnabled ?? this.smartDownloadsEnabled,
-      autoDeleteCompleted: autoDeleteCompleted ?? this.autoDeleteCompleted,
-      autoDownloadNext: autoDownloadNext ?? this.autoDownloadNext,
-      wifiOnly: wifiOnly ?? this.wifiOnly,
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-        'smartDownloadsEnabled': smartDownloadsEnabled,
-        'autoDeleteCompleted': autoDeleteCompleted,
-        'autoDownloadNext': autoDownloadNext,
-        'wifiOnly': wifiOnly,
-      };
-
-  factory SmartDownloadSettings.fromJson(Map<String, dynamic> json) {
-    return SmartDownloadSettings(
-      smartDownloadsEnabled: json['smartDownloadsEnabled'] as bool? ?? true,
-      autoDeleteCompleted: json['autoDeleteCompleted'] as bool? ?? true,
-      autoDownloadNext: json['autoDownloadNext'] as bool? ?? true,
-      wifiOnly: json['wifiOnly'] as bool? ?? false,
-    );
-  }
 }
 
 class DownloadTask {
@@ -179,22 +137,97 @@ class DownloadTask {
   }
 }
 
+typedef DownloadApiGet = Future<dynamic> Function(
+  String path, {
+  String? token,
+  bool bypassCache,
+});
+
+typedef DownloadApiPost = Future<dynamic> Function(
+  String path,
+  Map<String, dynamic> body, {
+  String? token,
+});
+
+typedef DownloadApiPatch = Future<dynamic> Function(
+  String path,
+  Map<String, dynamic> body, {
+  String? token,
+});
+
+typedef DownloadExecutor = Future<DownloadTask> Function(DownloadTask task);
+
 class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
   static const _storageKey = 'bko_download_tasks_v1';
-  static const _smartSettingsKey = 'bko_smart_downloads_settings_v1';
 
   final Ref? _ref;
   final Map<String, CancelToken> _cancelTokens = {};
   final Dio _dio = Dio();
-  SmartDownloadSettings _smartSettings = const SmartDownloadSettings();
-  bool _isSyncingRemote = false;
+  final DownloadApiGet _apiGet;
+  final DownloadApiPost _apiPost;
+  final DownloadApiPatch _apiPatch;
+  final String? Function()? _tokenReader;
+  final bool Function()? _isAuthenticatedReader;
+  final SmartDownloadSettings Function()? _smartSettingsReader;
+  final Future<bool> Function() _isOnWifi;
+  final DownloadExecutor? _customExecutor;
 
-  DownloadNotifier([this._ref]) : super([]) {
+  SmartDownloadSettings _fallbackSmartSettings = const SmartDownloadSettings();
+  bool _isSyncingRemote = false;
+  bool _isRunningSmartDownloads = false;
+
+  DownloadNotifier([
+    this._ref,
+    super.state = const [],
+  ])  : _apiGet = BkoApi.get,
+        _apiPost = BkoApi.post,
+        _apiPatch = BkoApi.patch,
+        _tokenReader = null,
+        _isAuthenticatedReader = null,
+        _smartSettingsReader = null,
+        _isOnWifi = defaultCheckIsOnWifi,
+        _customExecutor = null {
     _loadPersistedTasks();
-    _loadSmartSettings();
   }
 
-  SmartDownloadSettings get smartSettings => _smartSettings;
+  /// Constructeur injectable pour les tests unitaires.
+  @visibleForTesting
+  DownloadNotifier.forTest({
+    List<DownloadTask> initialTasks = const [],
+    DownloadApiGet? apiGet,
+    DownloadApiPost? apiPost,
+    DownloadApiPatch? apiPatch,
+    String? Function()? tokenReader,
+    bool Function()? isAuthenticatedReader,
+    SmartDownloadSettings Function()? smartSettingsReader,
+    Future<bool> Function()? isOnWifi,
+    DownloadExecutor? downloadExecutor,
+  })  : _ref = null,
+        _apiGet = apiGet ?? BkoApi.get,
+        _apiPost = apiPost ?? BkoApi.post,
+        _apiPatch = apiPatch ?? BkoApi.patch,
+        _tokenReader = tokenReader,
+        _isAuthenticatedReader = isAuthenticatedReader,
+        _smartSettingsReader = smartSettingsReader,
+        _isOnWifi = isOnWifi ?? (() async => true),
+        _customExecutor = downloadExecutor,
+        super(initialTasks);
+
+  SmartDownloadSettings get smartSettings {
+    if (_smartSettingsReader != null) return _smartSettingsReader!();
+    if (_ref != null) return _ref!.read(smartDownloadSettingsProvider);
+    return _fallbackSmartSettings;
+  }
+
+  String? _readToken() {
+    if (_tokenReader != null) return _tokenReader!();
+    return _ref?.read(authProvider).token;
+  }
+
+  bool _isAuthenticated() {
+    if (_isAuthenticatedReader != null) return _isAuthenticatedReader!();
+    return _ref?.read(authProvider).isAuthenticated ?? false;
+  }
 
   int get totalDownloadedBytes => state
       .where((t) => t.status == DownloadStatus.completed)
@@ -209,32 +242,33 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
     return '${mb.toStringAsFixed(1)} Mo';
   }
 
-  Future<void> _loadSmartSettings() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_smartSettingsKey);
-      if (raw != null) {
-        _smartSettings = SmartDownloadSettings.fromJson(jsonDecode(raw));
-      }
-    } catch (_) {}
-  }
-
   Future<void> updateSmartSettings({
+    bool? enabled,
     bool? smartDownloadsEnabled,
+    bool? autoDeletePlayed,
     bool? autoDeleteCompleted,
     bool? autoDownloadNext,
     bool? wifiOnly,
+    int? episodesPerShow,
   }) async {
-    _smartSettings = _smartSettings.copyWith(
-      smartDownloadsEnabled: smartDownloadsEnabled,
-      autoDeleteCompleted: autoDeleteCompleted,
+    if (_ref != null) {
+      await _ref!.read(smartDownloadSettingsProvider.notifier).updateSettings(
+            enabled: enabled ?? smartDownloadsEnabled,
+            autoDeletePlayed: autoDeletePlayed ?? autoDeleteCompleted,
+            autoDownloadNext: autoDownloadNext,
+            wifiOnly: wifiOnly,
+            episodesPerShow: episodesPerShow,
+          );
+      return;
+    }
+
+    _fallbackSmartSettings = _fallbackSmartSettings.copyWith(
+      enabled: enabled ?? smartDownloadsEnabled,
+      autoDeletePlayed: autoDeletePlayed ?? autoDeleteCompleted,
       autoDownloadNext: autoDownloadNext,
       wifiOnly: wifiOnly,
+      episodesPerShow: episodesPerShow,
     );
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_smartSettingsKey, jsonEncode(_smartSettings.toJson()));
-    } catch (_) {}
   }
 
   Future<void> _loadPersistedTasks() async {
@@ -283,10 +317,7 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
 
   /// Vérifie la règle de limitation pour les utilisateurs invités (max 1 épisode sans compte)
   void _checkDownloadAllowance() {
-    final auth = _ref?.read(authProvider);
-    final isAuthenticated = auth?.isAuthenticated ?? false;
-
-    if (!isAuthenticated) {
+    if (!_isAuthenticated()) {
       final activeCount = state
           .where((t) =>
               t.status == DownloadStatus.completed ||
@@ -301,19 +332,32 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
     }
   }
 
-  /// Démarre le téléchargement d'un épisode
-  Future<void> startDownload(Map<String, dynamic> episode, {bool isSmartTrigger = false}) async {
+  /// Démarre le téléchargement d'un épisode.
+  /// Retourne `true` si l'épisode est terminé (ou lancé en arrière-plan quand `awaitCompletion == false`).
+  Future<bool> startDownload(
+    Map<String, dynamic> episode, {
+    bool isSmartTrigger = false,
+    bool awaitCompletion = false,
+  }) async {
     final episodeId = '${episode['id'] ?? ''}';
-    if (episodeId.isEmpty) return;
+    if (episodeId.isEmpty) return false;
 
     // Vérifier la règle de limitation des invités
     _checkDownloadAllowance();
+
+    // Déjà téléchargé
+    final existingIndex = state.indexWhere((t) => t.episodeId == episodeId);
+    if (existingIndex >= 0 &&
+        state[existingIndex].status == DownloadStatus.completed) {
+      return true;
+    }
 
     // Vérification du flux audio direct
     final audioUrl = BkoApi.extractAudioUrl(episode);
     final videoUrl = BkoApi.extractVideoUrl(episode);
 
     if (audioUrl == null || audioUrl.isEmpty) {
+      if (isSmartTrigger) return false;
       final bool isYoutube = videoUrl != null &&
           (videoUrl.contains('youtube.com') || videoUrl.contains('youtu.be'));
       final task = DownloadTask(
@@ -333,13 +377,7 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
       );
       state = [task, ...state.where((t) => t.episodeId != episodeId)];
       await _savePersistedTasks();
-      return;
-    }
-
-    // Déjà téléchargé
-    final existingIndex = state.indexWhere((t) => t.episodeId == episodeId);
-    if (existingIndex >= 0 && state[existingIndex].status == DownloadStatus.completed) {
-      return;
+      return false;
     }
 
     final task = DownloadTask(
@@ -349,7 +387,8 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
       episodeSlug: '${episode['slug'] ?? ''}',
       title: episode['title'] ?? 'Épisode',
       podcastName: episode['podcast']?['name'] ?? '',
-      coverUrl: episode['cover'] ?? episode['podcast']?['cover'] ?? '',
+      coverUrl: BkoApi.extractCoverUrl(episode) ??
+          '${episode['cover'] ?? episode['podcast']?['cover'] ?? ''}',
       audioUrl: audioUrl,
       status: DownloadStatus.downloading,
       progress: 0.0,
@@ -359,10 +398,34 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
     state = [task, ...state.where((t) => t.episodeId != episodeId)];
     await _savePersistedTasks();
 
+    if (awaitCompletion) {
+      return _executeDownload(task);
+    }
+
     _executeDownload(task);
+    return true;
   }
 
-  Future<void> _executeDownload(DownloadTask task) async {
+  Future<bool> _executeDownload(DownloadTask task) async {
+    if (_customExecutor != null) {
+      try {
+        final finished = await _customExecutor!(task);
+        _updateTask(task.episodeId, (_) => finished);
+        await _savePersistedTasks();
+        return finished.status == DownloadStatus.completed;
+      } catch (e) {
+        _updateTask(
+          task.episodeId,
+          (t) => t.copyWith(
+            status: DownloadStatus.error,
+            errorMessage: 'Erreur inattendue : $e',
+          ),
+        );
+        await _savePersistedTasks();
+        return false;
+      }
+    }
+
     final cancelToken = CancelToken();
     _cancelTokens[task.episodeId] = cancelToken;
 
@@ -383,10 +446,13 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
         onReceiveProgress: (received, total) {
           if (total > 0) {
             final progress = (received / total).clamp(0.0, 1.0);
-            _updateTask(task.episodeId, (t) => t.copyWith(
-                  progress: progress,
-                  fileSize: total,
-                ));
+            _updateTask(
+              task.episodeId,
+              (t) => t.copyWith(
+                progress: progress,
+                fileSize: total,
+              ),
+            );
           }
         },
       );
@@ -394,24 +460,36 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
       final file = File(targetPath);
       final size = await file.length();
 
-      _updateTask(task.episodeId, (t) => t.copyWith(
-            status: DownloadStatus.completed,
-            progress: 1.0,
-            localPath: targetPath,
-            fileSize: size,
-            errorMessage: null,
-          ));
+      _updateTask(
+        task.episodeId,
+        (t) => t.copyWith(
+          status: DownloadStatus.completed,
+          progress: 1.0,
+          localPath: targetPath,
+          fileSize: size,
+          errorMessage: null,
+        ),
+      );
+      return true;
     } on DioException catch (e) {
-      if (CancelToken.isCancel(e)) return;
-      _updateTask(task.episodeId, (t) => t.copyWith(
-            status: DownloadStatus.error,
-            errorMessage: 'Échec du téléchargement : ${e.message ?? "erreur réseau"}',
-          ));
+      if (CancelToken.isCancel(e)) return false;
+      _updateTask(
+        task.episodeId,
+        (t) => t.copyWith(
+          status: DownloadStatus.error,
+          errorMessage: 'Échec du téléchargement : ${e.message ?? "erreur réseau"}',
+        ),
+      );
+      return false;
     } catch (e) {
-      _updateTask(task.episodeId, (t) => t.copyWith(
-            status: DownloadStatus.error,
-            errorMessage: 'Erreur inattendue : $e',
-          ));
+      _updateTask(
+        task.episodeId,
+        (t) => t.copyWith(
+          status: DownloadStatus.error,
+          errorMessage: 'Erreur inattendue : $e',
+        ),
+      );
+      return false;
     } finally {
       _cancelTokens.remove(task.episodeId);
       await _savePersistedTasks();
@@ -432,13 +510,16 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
     }
     _cancelTokens.remove(episodeId);
 
-    final task = state.firstWhere((t) => t.episodeId == episodeId, orElse: () => throw 'Not found');
-    if (task.localPath != null) {
-      final file = File(task.localPath!);
-      if (await file.exists()) {
-        try {
-          await file.delete();
-        } catch (_) {}
+    final index = state.indexWhere((t) => t.episodeId == episodeId);
+    if (index >= 0) {
+      final task = state[index];
+      if (task.localPath != null) {
+        final file = File(task.localPath!);
+        if (await file.exists()) {
+          try {
+            await file.delete();
+          } catch (_) {}
+        }
       }
     }
 
@@ -511,7 +592,8 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
   }
 
   Future<void> deleteCompletedDownloads() async {
-    final completed = state.where((t) => t.status == DownloadStatus.completed).toList();
+    final completed =
+        state.where((t) => t.status == DownloadStatus.completed).toList();
     for (final task in completed) {
       if (task.localPath != null) {
         final file = File(task.localPath!);
@@ -527,15 +609,19 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
   }
 
   bool isDownloaded(String episodeId) {
-    return state.any((t) => t.episodeId == episodeId && t.status == DownloadStatus.completed);
+    return state.any(
+        (t) => t.episodeId == episodeId && t.status == DownloadStatus.completed);
   }
 
   bool isDownloading(String episodeId) {
-    return state.any((t) => t.episodeId == episodeId && t.status == DownloadStatus.downloading);
+    return state.any((t) =>
+        t.episodeId == episodeId && t.status == DownloadStatus.downloading);
   }
 
   void playDownloadedEpisode(WidgetRef ref, DownloadTask task) {
-    if (task.status != DownloadStatus.completed || task.localPath == null) return;
+    if (task.status != DownloadStatus.completed || task.localPath == null) {
+      return;
+    }
     ref.read(activeEpisodeProvider.notifier).handlePlayOrPause(
           title: task.title,
           showName: task.podcastName,
@@ -552,86 +638,279 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
         );
   }
 
-  /// Synchronisation de la présence de l'appareil mobile et récupération des ordres
-  /// de téléchargement émis à distance depuis le web.
-  Future<void> syncRemoteQueue() async {
-    if (_isSyncingRemote) return;
-    final auth = _ref?.read(authProvider);
-    final token = auth?.token;
-    if (token == null || !auth!.isAuthenticated) return;
+  /// Synchronisation de la file de téléchargement Web → Téléphone :
+  /// - Récupère `GET /me/download-queue` (épisodes en statut `PENDING`)
+  /// - Télécharge automatiquement chaque épisode sur l'appareil
+  /// - Confirme via `PATCH /me/download-queue/:episodeId/complete`
+  /// Retourne le nombre d'épisodes complétés dans la file distante.
+  Future<int> syncRemoteQueue() async {
+    if (_isSyncingRemote) return 0;
+    final token = _readToken();
+    if (token == null || token.isEmpty || !_isAuthenticated()) return 0;
 
     _isSyncingRemote = true;
+    int completedCount = 0;
     try {
-      // 1. Signaler l'appareil actif
+      // 1. Signaler l'appareil actif (non bloquant)
       final platformName = kIsWeb ? 'Web' : Platform.operatingSystem;
-      await BkoApi.post(
+      await _apiPost(
         '/downloads/device-sync',
         {
           'deviceType': 'MOBILE',
           'deviceName': 'BKO Mobile ($platformName)',
           'osVersion': platformName,
-          'appVersion': '1.0.0',
+          'appVersion': '1.0.1',
         },
         token: token,
       ).catchError((_) => null);
 
-      // 2. Récupérer les ordres distants en attente
-      final res = await BkoApi.get('/downloads/remote-queue', token: token);
-      if (res is List && res.isNotEmpty) {
-        for (final item in res) {
-          if (item is! Map) continue;
-          final queueId = '${item['queueId'] ?? ''}';
-          final ep = item['episode'];
-          if (queueId.isNotEmpty && ep is Map) {
-            try {
-              final epMap = Map<String, dynamic>.from(ep);
-              final epId = '${epMap['id'] ?? ''}';
-              if (epId.isNotEmpty && !isDownloaded(epId) && !isDownloading(epId)) {
-                await startDownload(epMap);
-              }
-              // Acquitter au serveur
-              await BkoApi.post(
-                '/downloads/remote-queue/$queueId/ack',
-                {'status': 'COMPLETED'},
-                token: token,
-              );
-            } catch (err) {
-              debugPrint('[DownloadNotifier] Erreur sync ordre distant: $err');
-            }
+      // 2. Récupérer la file de téléchargements distants en attente
+      final res = await _apiGet(
+        '/me/download-queue',
+        token: token,
+        bypassCache: true,
+      );
+      final items = _extractList(res, const ['items', 'queue', 'downloads']);
+
+      for (final rawItem in items) {
+        if (rawItem is! Map) continue;
+        final item = Map<String, dynamic>.from(rawItem);
+
+        // Filtrer uniquement les éléments PENDING (ou sans champ status explicite)
+        final rawStatus = item['status']?.toString().toUpperCase();
+        if (rawStatus != null && rawStatus.isNotEmpty && rawStatus != 'PENDING') {
+          continue;
+        }
+
+        final epRaw = item['episode'];
+        final Map<String, dynamic> epMap = epRaw is Map
+            ? Map<String, dynamic>.from(epRaw)
+            : Map<String, dynamic>.from(item);
+
+        final episodeId = '${item['episodeId'] ?? epMap['id'] ?? ''}'.trim();
+        if (episodeId.isEmpty) continue;
+        epMap['id'] = episodeId;
+
+        try {
+          bool ready = isDownloaded(episodeId);
+          if (!ready && !isDownloading(episodeId)) {
+            ready = await startDownload(epMap, awaitCompletion: true);
           }
+
+          if (ready) {
+            await _apiPatch(
+              '/me/download-queue/$episodeId/complete',
+              const {'status': 'COMPLETED'},
+              token: token,
+            );
+            completedCount++;
+          }
+        } catch (err) {
+          debugPrint('[DownloadNotifier] Erreur sync file distante ($episodeId): $err');
         }
       }
     } catch (e) {
-      debugPrint('[DownloadNotifier] Erreur sync remote queue: $e');
+      debugPrint('[DownloadNotifier] Erreur GET /me/download-queue: $e');
     } finally {
       _isSyncingRemote = false;
     }
+    return completedCount;
   }
 
-  /// Appelé lorsqu'un épisode se termine (Téléchargements intelligents Netflix & Apple Podcasts)
-  Future<void> onEpisodePlaybackCompleted(String episodeId, {String? podcastSlug}) async {
-    if (!_smartSettings.smartDownloadsEnabled) return;
+  /// Exécute la logique Smart Download :
+  /// 1. Si `autoDeletePlayed` est actif, supprime les épisodes déjà écoutés.
+  /// 2. Si `enabled` est actif et que les conditions réseau (`wifiOnly`) sont réunies,
+  ///    télécharge automatiquement les `episodesPerShow` (1..3) derniers épisodes
+  ///    non écoutés de chaque émission suivie.
+  /// Retourne le nombre de nouveaux épisodes téléchargés.
+  Future<int> runSmartDownloads() async {
+    if (_isRunningSmartDownloads) return 0;
+    final token = _readToken();
+    if (token == null || token.isEmpty || !_isAuthenticated()) return 0;
+
+    final settings = smartSettings;
+    if (!settings.enabled) return 0;
+
+    _isRunningSmartDownloads = true;
+    int downloadedCount = 0;
+    try {
+      // 1. Récupérer l'historique d'écoute pour identifier les épisodes déjà terminés
+      final completedIds = <String>{};
+      try {
+        final historyRes = await _apiGet(
+          '/me/history',
+          token: token,
+          bypassCache: true,
+        );
+        final historyItems = _extractList(historyRes, const ['items', 'history']);
+        for (final raw in historyItems) {
+          if (raw is! Map) continue;
+          final entry = Map<String, dynamic>.from(raw);
+          if (_isHistoryEntryCompleted(entry)) {
+            final epId = '${entry['episodeId'] ?? entry['episode']?['id'] ?? ''}'.trim();
+            if (epId.isNotEmpty) completedIds.add(epId);
+          }
+        }
+      } catch (e) {
+        debugPrint('[SmartDownloads] Historique indisponible: $e');
+      }
+
+      // 2. Supprimer les épisodes déjà écoutés si autoDeletePlayed est activé
+      if (settings.autoDeletePlayed && completedIds.isNotEmpty) {
+        final toDelete = state
+            .where((t) =>
+                t.status == DownloadStatus.completed &&
+                completedIds.contains(t.episodeId))
+            .map((t) => t.episodeId)
+            .toList();
+        for (final epId in toDelete) {
+          await deleteDownload(epId);
+        }
+      }
+
+      // 3. Respecter la condition Wi-Fi uniquement avant tout téléchargement automatique
+      if (settings.wifiOnly) {
+        final onWifi = await _isOnWifi();
+        if (!onWifi) {
+          debugPrint('[SmartDownloads] Téléchargement différé : Wi-Fi requis.');
+          return 0;
+        }
+      }
+
+      // 4. Récupérer les émissions suivies et télécharger les N derniers épisodes non écoutés
+      final followingRes = await _apiGet(
+        '/me/following',
+        token: token,
+        bypassCache: true,
+      );
+      final followedShows = _extractList(followingRes, const ['items', 'podcasts', 'following']);
+      final targetCount =
+          SmartDownloadSettings.clampEpisodesPerShow(settings.episodesPerShow);
+
+      for (final rawShow in followedShows) {
+        if (rawShow is! Map) continue;
+        final showMap = rawShow['podcast'] is Map
+            ? Map<String, dynamic>.from(rawShow['podcast'] as Map)
+            : Map<String, dynamic>.from(rawShow);
+        final slug = '${showMap['slug'] ?? ''}'.trim();
+        if (slug.isEmpty) continue;
+
+        try {
+          final podcastRes = await _apiGet(
+            '/podcasts/$slug',
+            token: token,
+            bypassCache: false,
+          );
+          if (podcastRes is! Map) continue;
+          final podcastData = Map<String, dynamic>.from(podcastRes);
+          final rawEpisodes = (podcastData['episodes'] as List?) ?? const [];
+          if (rawEpisodes.isEmpty) continue;
+
+          final candidates = <Map<String, dynamic>>[];
+          for (final rawEp in rawEpisodes) {
+            if (rawEp is! Map) continue;
+            final ep = Map<String, dynamic>.from(rawEp);
+            final epId = '${ep['id'] ?? ''}'.trim();
+            if (epId.isEmpty) continue;
+            if (completedIds.contains(epId)) continue;
+            if (BkoApi.extractAudioUrl(ep) == null) continue;
+
+            // S'assurer que les métadonnées de l'émission sont présentes
+            ep['podcast'] ??= {
+              'id': podcastData['id'] ?? showMap['id'] ?? '',
+              'slug': podcastData['slug'] ?? slug,
+              'name': podcastData['name'] ?? showMap['name'] ?? '',
+              'cover': podcastData['cover'] ?? showMap['cover'] ?? '',
+            };
+            candidates.add(ep);
+          }
+
+          // Trier du plus récent au plus ancien si les dates sont disponibles
+          candidates.sort((a, b) {
+            final da = DateTime.tryParse('${a['publishedAt'] ?? a['createdAt'] ?? ''}');
+            final db = DateTime.tryParse('${b['publishedAt'] ?? b['createdAt'] ?? ''}');
+            if (da == null && db == null) return 0;
+            if (da == null) return 1;
+            if (db == null) return -1;
+            return db.compareTo(da);
+          });
+
+          final toEnsure = candidates.take(targetCount);
+          for (final ep in toEnsure) {
+            final epId = '${ep['id'] ?? ''}';
+            if (isDownloaded(epId) || isDownloading(epId)) continue;
+            final ok = await startDownload(
+              ep,
+              isSmartTrigger: true,
+              awaitCompletion: true,
+            );
+            if (ok) downloadedCount++;
+          }
+        } catch (err) {
+          debugPrint('[SmartDownloads] Erreur émission $slug: $err');
+        }
+      }
+    } catch (e) {
+      debugPrint('[SmartDownloads] Erreur exécution: $e');
+    } finally {
+      _isRunningSmartDownloads = false;
+    }
+    return downloadedCount;
+  }
+
+  /// Synchronisation complète : réglages Smart Download + file distante Web→Mobile + Smart Downloads.
+  Future<void> syncAll() async {
+    if (_ref != null) {
+      await _ref!.read(smartDownloadSettingsProvider.notifier).syncFromServer();
+    }
+    await syncRemoteQueue();
+    await runSmartDownloads();
+  }
+
+  /// Appelé lorsqu'un épisode se termine (Smart Downloads)
+  Future<void> onEpisodePlaybackCompleted(
+    String episodeId, {
+    String? podcastSlug,
+  }) async {
+    final settings = smartSettings;
+    if (!settings.enabled) return;
 
     // 1. Suppression automatique après écoute complète (libère l'espace de stockage)
-    if (_smartSettings.autoDeleteCompleted && isDownloaded(episodeId)) {
+    if (settings.autoDeletePlayed && isDownloaded(episodeId)) {
       debugPrint('[SmartDownloads] Suppression auto de l\'épisode écouté: $episodeId');
       await deleteDownload(episodeId);
     }
 
     // 2. Téléchargement automatique de l'épisode suivant de l'émission
-    if (_smartSettings.autoDownloadNext && podcastSlug != null && podcastSlug.isNotEmpty) {
+    if (settings.autoDownloadNext &&
+        podcastSlug != null &&
+        podcastSlug.isNotEmpty) {
+      if (settings.wifiOnly) {
+        final onWifi = await _isOnWifi();
+        if (!onWifi) return;
+      }
+
       try {
-        final token = _ref?.read(authProvider).token;
-        final podcastData = await BkoApi.get('/podcasts/$podcastSlug', token: token);
+        final token = _readToken();
+        final podcastData = await _apiGet(
+          '/podcasts/$podcastSlug',
+          token: token,
+          bypassCache: false,
+        );
         if (podcastData is Map) {
           final episodes = (podcastData['episodes'] as List?) ?? [];
           if (episodes.isNotEmpty) {
-            final currentIndex = episodes.indexWhere((e) => e is Map && '${e['id']}' == episodeId);
+            final currentIndex = episodes
+                .indexWhere((e) => e is Map && '${e['id']}' == episodeId);
             if (currentIndex >= 0 && currentIndex + 1 < episodes.length) {
-              final nextEp = Map<String, dynamic>.from(episodes[currentIndex + 1] as Map);
+              final nextEp =
+                  Map<String, dynamic>.from(episodes[currentIndex + 1] as Map);
               final nextEpId = '${nextEp['id'] ?? ''}';
-              if (nextEpId.isNotEmpty && !isDownloaded(nextEpId) && !isDownloading(nextEpId)) {
-                debugPrint('[SmartDownloads] Téléchargement auto de l\'épisode suivant: $nextEpId');
+              if (nextEpId.isNotEmpty &&
+                  !isDownloaded(nextEpId) &&
+                  !isDownloading(nextEpId)) {
+                debugPrint(
+                    '[SmartDownloads] Téléchargement auto de l\'épisode suivant: $nextEpId');
                 await startDownload(nextEp, isSmartTrigger: true);
               }
             }
@@ -642,12 +921,38 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
       }
     }
   }
+
+  List<dynamic> _extractList(dynamic res, List<String> keys) {
+    if (res is List) return res;
+    if (res is Map) {
+      for (final key in keys) {
+        if (res[key] is List) return res[key] as List;
+      }
+    }
+    return const [];
+  }
+
+  bool _isHistoryEntryCompleted(Map<String, dynamic> entry) {
+    if (entry['completed'] == true || entry['isCompleted'] == true) {
+      return true;
+    }
+    final pos = (entry['positionSeconds'] as num?)?.toDouble() ?? 0.0;
+    final dur = (entry['durationSeconds'] as num?)?.toDouble() ??
+        (entry['episode'] is Map
+            ? (entry['episode']['durationSeconds'] as num?)?.toDouble() ?? 0.0
+            : 0.0);
+    if (dur > 0 && (pos / dur) >= 0.90) {
+      return true;
+    }
+    return false;
+  }
 }
 
-final downloadProvider = StateNotifierProvider<DownloadNotifier, List<DownloadTask>>((ref) {
+final downloadProvider =
+    StateNotifierProvider<DownloadNotifier, List<DownloadTask>>((ref) {
   final notifier = DownloadNotifier(ref);
-  // Déclencher la synchronisation des téléchargements distants au démarrage
-  Future.microtask(() => notifier.syncRemoteQueue());
+  // Déclencher la synchronisation au démarrage si déjà connecté
+  Future.microtask(() => notifier.syncAll());
   return notifier;
 });
 

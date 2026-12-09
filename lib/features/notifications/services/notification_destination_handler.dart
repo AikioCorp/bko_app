@@ -226,6 +226,8 @@ class NotificationDestinationHandler {
     }
 
     if (basePath.startsWith('/podcasts/') ||
+        basePath.startsWith('/episodes/') ||
+        basePath.startsWith('/explore/') ||
         basePath.startsWith('/playlists/') ||
         basePath.startsWith('/settings/') ||
         basePath.startsWith('/studio/') ||

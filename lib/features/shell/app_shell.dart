@@ -10,6 +10,7 @@ import '../../core/theme/bko_theme.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/bko_toast.dart';
 import '../auth/auth_controller.dart';
+import '../downloads/download_manager.dart';
 import '../home/widgets/bko_drawer.dart';
 import '../library/library_screen.dart';
 import '../player/full_audio_player_sheet.dart';
@@ -43,9 +44,10 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   DateTime? _lastHistorySync;
+  DateTime? _lastDownloadSync;
   String? _lastTrackedEpisodeId;
   Timer? _activityPingTimer;
   Timer? _initialActivityTimer;
@@ -53,19 +55,44 @@ class _AppShellState extends ConsumerState<AppShell>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initialActivityTimer = Timer(const Duration(seconds: 5), () {
       _sendActivityPing(15);
     });
     _activityPingTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       _sendActivityPing(60);
     });
+    Future.microtask(() => _triggerDownloadsSync(force: true));
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _initialActivityTimer?.cancel();
     _activityPingTimer?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _triggerDownloadsSync();
+    }
+  }
+
+  Future<void> _triggerDownloadsSync({bool force = false}) async {
+    if (!mounted) return;
+    final auth = ref.read(authProvider);
+    if (!auth.isAuthenticated || (auth.token?.isEmpty ?? true)) return;
+
+    final now = DateTime.now();
+    if (!force &&
+        _lastDownloadSync != null &&
+        now.difference(_lastDownloadSync!) < const Duration(seconds: 15)) {
+      return;
+    }
+    _lastDownloadSync = now;
+    await ref.read(downloadProvider.notifier).syncAll();
   }
 
   Future<void> _sendActivityPing(int activeSeconds) async {
@@ -179,6 +206,14 @@ class _AppShellState extends ConsumerState<AppShell>
   @override
   Widget build(BuildContext context) {
     final selectedIndex = _calculateSelectedIndex(context);
+
+    ref.listen<AuthState>(authProvider, (prev, next) {
+      if (next.isAuthenticated &&
+          (next.token?.isNotEmpty ?? false) &&
+          (!(prev?.isAuthenticated ?? false) || prev?.token != next.token)) {
+        _triggerDownloadsSync(force: true);
+      }
+    });
 
     ref.listen<ActiveEpisodeState>(activeEpisodeProvider, (prev, next) {
       _syncHistory(next);

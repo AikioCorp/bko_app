@@ -144,8 +144,10 @@ class _StorageSettingsScreenState extends ConsumerState<StorageSettingsScreen> {
   Widget build(BuildContext context) {
     final tasks = ref.watch(downloadProvider);
     final notifier = ref.read(downloadProvider.notifier);
-    final completedTasks = tasks.where((t) => t.status == DownloadStatus.completed).toList();
-    final settings = notifier.smartSettings;
+    final completedTasks =
+        tasks.where((t) => t.status == DownloadStatus.completed).toList();
+    final settings = ref.watch(smartDownloadSettingsProvider);
+    final smartNotifier = ref.read(smartDownloadSettingsProvider.notifier);
 
     return Scaffold(
       backgroundColor: BkoTheme.getBgObsidian(context),
@@ -279,9 +281,9 @@ class _StorageSettingsScreenState extends ConsumerState<StorageSettingsScreen> {
 
           const SizedBox(height: 24),
 
-          // Options de réseau et gestion
+          // Section Téléchargement intelligent
           Text(
-            'RÉGLAGES DES TÉLÉCHARGEMENTS',
+            'TÉLÉCHARGEMENT INTELLIGENT',
             style: BkoTheme.fontLato(
               fontSize: 12,
               fontWeight: FontWeight.w700,
@@ -295,49 +297,79 @@ class _StorageSettingsScreenState extends ConsumerState<StorageSettingsScreen> {
             decoration: BoxDecoration(
               color: BkoTheme.getBgSurface(context),
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: BkoTheme.getBorderSubtle(context)),
+              border: Border.all(
+                color: settings.enabled
+                    ? BkoTheme.getAccent(context).withValues(alpha: 0.35)
+                    : BkoTheme.getBorderSubtle(context),
+              ),
             ),
             child: Column(
               children: [
                 _buildSwitchTile(
                   context: context,
-                  title: 'Télécharger via Wi-Fi uniquement',
-                  subtitle: 'Évite la consommation de votre forfait données mobiles.',
-                  icon: IconsaxPlusLinear.wifi,
-                  value: settings.wifiOnly,
-                  onChanged: (val) {
+                  title: 'Activer le téléchargement intelligent',
+                  subtitle:
+                      'Télécharge automatiquement les derniers épisodes non écoutés de vos émissions suivies.',
+                  icon: IconsaxPlusLinear.magicpen,
+                  value: settings.enabled,
+                  onChanged: (val) async {
                     BkoHaptics.selection();
-                    notifier.updateSmartSettings(wifiOnly: val);
-                    setState(() {});
+                    await smartNotifier.updateSettings(enabled: val);
+                    if (val) {
+                      notifier.runSmartDownloads();
+                    }
                   },
                   isFirst: true,
                 ),
-                Divider(height: 1, thickness: 1, color: BkoTheme.getBorderSubtle(context)),
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: BkoTheme.getBorderSubtle(context),
+                ),
                 _buildSwitchTile(
                   context: context,
-                  title: 'Téléchargements intelligents',
-                  subtitle: 'Télécharge automatiquement le prochain épisode de votre série en cours.',
-                  icon: IconsaxPlusLinear.magicpen,
-                  value: settings.smartDownloadsEnabled,
+                  title: 'Wi-Fi uniquement',
+                  subtitle:
+                      'Préserve vos données mobiles lors des téléchargements automatiques.',
+                  icon: IconsaxPlusLinear.wifi,
+                  value: settings.wifiOnly,
+                  enabled: settings.enabled,
                   onChanged: (val) {
                     BkoHaptics.selection();
-                    notifier.updateSmartSettings(smartDownloadsEnabled: val);
-                    setState(() {});
+                    smartNotifier.updateSettings(wifiOnly: val);
                   },
                 ),
-                Divider(height: 1, thickness: 1, color: BkoTheme.getBorderSubtle(context)),
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: BkoTheme.getBorderSubtle(context),
+                ),
                 _buildSwitchTile(
                   context: context,
-                  title: 'Supprimer après écoute',
-                  subtitle: 'Efface la copie locale dès que l\'épisode est écouté à plus de 90%.',
+                  title: 'Supprimer les épisodes déjà écoutés',
+                  subtitle:
+                      'Efface automatiquement la copie locale dès qu’un épisode est terminé.',
                   icon: IconsaxPlusLinear.trash,
-                  value: settings.autoDeleteCompleted,
+                  value: settings.autoDeletePlayed,
+                  enabled: settings.enabled,
                   onChanged: (val) {
                     BkoHaptics.selection();
-                    notifier.updateSmartSettings(autoDeleteCompleted: val);
-                    setState(() {});
+                    smartNotifier.updateSettings(autoDeletePlayed: val);
                   },
-                  isLast: true,
+                ),
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: BkoTheme.getBorderSubtle(context),
+                ),
+                _buildEpisodesPerShowTile(
+                  context: context,
+                  selectedCount: settings.episodesPerShow,
+                  enabled: settings.enabled,
+                  onSelected: (count) {
+                    BkoHaptics.selection();
+                    smartNotifier.updateSettings(episodesPerShow: count);
+                  },
                 ),
               ],
             ),
@@ -432,52 +464,156 @@ class _StorageSettingsScreenState extends ConsumerState<StorageSettingsScreen> {
     required IconData icon,
     required bool value,
     required ValueChanged<bool> onChanged,
+    bool enabled = true,
     bool isFirst = false,
     bool isLast = false,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.vertical(
-          top: isFirst ? const Radius.circular(16) : Radius.zero,
-          bottom: isLast ? const Radius.circular(16) : Radius.zero,
+    final accent = BkoTheme.getAccent(context);
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 180),
+      opacity: enabled ? 1.0 : 0.48,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.vertical(
+            top: isFirst ? const Radius.circular(16) : Radius.zero,
+            bottom: isLast ? const Radius.circular(16) : Radius.zero,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 22, color: BkoTheme.getTextPrimary(context)),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: BkoTheme.fontLato(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: BkoTheme.getTextPrimary(context),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: BkoTheme.fontLato(
+                      fontSize: 11.5,
+                      color: BkoTheme.getTextSecondary(context),
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Switch.adaptive(
+              value: value,
+              onChanged: enabled ? onChanged : null,
+              activeThumbColor: accent,
+              activeTrackColor: accent.withValues(alpha: 0.3),
+            ),
+          ],
         ),
       ),
-      child: Row(
-        children: [
-          Icon(icon, size: 22, color: BkoTheme.getTextPrimary(context)),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    );
+  }
+
+  Widget _buildEpisodesPerShowTile({
+    required BuildContext context,
+    required int selectedCount,
+    required bool enabled,
+    required ValueChanged<int> onSelected,
+  }) {
+    final accent = BkoTheme.getAccent(context);
+    final surfaceElevated = BkoTheme.getBgSurfaceElevated(context);
+    final border = BkoTheme.getBorderSubtle(context);
+    final textPri = BkoTheme.getTextPrimary(context);
+    final textSec = BkoTheme.getTextSecondary(context);
+
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 180),
+      opacity: enabled ? 1.0 : 0.48,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        decoration: const BoxDecoration(
+          borderRadius: BorderRadius.vertical(bottom: Radius.circular(16)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Text(
-                  title,
-                  style: BkoTheme.fontLato(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: BkoTheme.getTextPrimary(context),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: BkoTheme.fontLato(
-                    fontSize: 11.5,
-                    color: BkoTheme.getTextSecondary(context),
-                    height: 1.3,
+                Icon(IconsaxPlusLinear.music_playlist, size: 22, color: textPri),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Épisodes récents par émission suivie',
+                        style: BkoTheme.fontLato(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: textPri,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Nombre maximum d’épisodes récents conservés par podcast suivi.',
+                        style: BkoTheme.fontLato(
+                          fontSize: 11.5,
+                          color: textSec,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
-          ),
-          Switch.adaptive(
-            value: value,
-            onChanged: onChanged,
-            activeThumbColor: BkoTheme.goldAccent,
-            activeTrackColor: BkoTheme.goldAccent.withValues(alpha: 0.3),
-          ),
-        ],
+            const SizedBox(height: 12),
+            Row(
+              children: [1, 2, 3].map((count) {
+                final isSelected = selectedCount == count;
+                return Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(right: count < 3 ? 8 : 0),
+                    child: BkoBounceable(
+                      onTap: enabled ? () => onSelected(count) : null,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? accent.withValues(alpha: 0.16)
+                              : surfaceElevated,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isSelected ? accent : border,
+                            width: isSelected ? 1.4 : 1.0,
+                          ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            '$count épisode${count > 1 ? 's' : ''}',
+                            style: BkoTheme.fontLato(
+                              fontSize: 12.5,
+                              fontWeight:
+                                  isSelected ? FontWeight.w800 : FontWeight.w600,
+                              color: isSelected ? accent : textSec,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
       ),
     );
   }
