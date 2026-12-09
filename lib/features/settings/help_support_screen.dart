@@ -235,11 +235,12 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
           ),
           const SizedBox(height: 10),
 
-          Container(
-            decoration: BoxDecoration(
-              color: BkoTheme.getBgSurface(context),
+          Material(
+            color: BkoTheme.getBgSurface(context),
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: BkoTheme.getBorderSubtle(context)),
+              side: BorderSide(color: BkoTheme.getBorderSubtle(context)),
             ),
             child: Column(
               children: _faqItems.asMap().entries.map((entry) {
