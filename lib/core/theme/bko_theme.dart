@@ -8,6 +8,8 @@ class BkoTheme {
   static const Color goldAccent = Color(0xFFFFBF00);
   static const Color brandGold = goldAccent;
   static const Color goldAccentHover = Color(0xFFFFCF33);
+  // Warm luminous gold for text/links directly on white/light surfaces (WCAG AA >= 4.6:1)
+  static const Color lightGoldText = Color(0xFF9E6500);
   static const Color successColor = Color(0xFF10B981);
   static const Color onMedia = Color(0xFFFFFFFF);
   static const Color mediaBackground = Color(0xFF000000);
@@ -16,7 +18,10 @@ class BkoTheme {
   static Color getAccent(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
           ? goldAccent
-          : const Color(0xFF805B00);
+          : lightGoldText;
+  /// True Bamako Podcast brand gold (#FFBF00) for buttons, play circles,
+  /// active pills, indicators, progress bars and badges (pair with [onBrand]).
+  static Color getBrandAccent(BuildContext context) => goldAccent;
   static Color getError(BuildContext context) =>
       Theme.of(context).colorScheme.error;
   static Color getSuccess(BuildContext context) =>
@@ -51,7 +56,7 @@ class BkoTheme {
   static const Color lightLiquidGlassBg = Color(0xF5FFFFFF);
   static const Color lightLiquidGlassBorder = Color(0x250F172A);
   static const Color lightLiquidGlassActive =
-      Color(0xFF0F172A); // Black Accent in Light Mode
+      goldAccent; // Brand Gold Accent in Light Mode
 
   // Static Fallback Constants (Backward Compatibility for Const Constructors)
   static const Color bgObsidian = darkBgObsidian;
@@ -113,33 +118,18 @@ class BkoTheme {
           ? darkLiquidGlassActive
           : lightLiquidGlassActive;
 
-  // Primary Button Color (Gold in Dark Mode, Deep Black in Light Mode)
-  static Color getPrimaryButtonBg(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-          ? goldAccent
-          : const Color(0xFF0F172A);
+  // Primary Button Color (True Brand Gold #FFBF00 with #0B0B0B ink in both modes)
+  static Color getPrimaryButtonBg(BuildContext context) => goldAccent;
 
-  static Color getPrimaryButtonText(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-          ? Colors.black
-          : Colors.white;
+  static Color getPrimaryButtonText(BuildContext context) => onBrand;
 
-  // Active Filter Pill Background
-  static Color getActivePillBg(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-          ? goldAccent
-          : const Color(0xFF0F172A);
+  // Active Filter Pill Background (True Brand Gold #FFBF00 with #0B0B0B ink)
+  static Color getActivePillBg(BuildContext context) => goldAccent;
 
-  static Color getActivePillText(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-          ? Colors.black
-          : Colors.white;
+  static Color getActivePillText(BuildContext context) => onBrand;
 
-  // Active Bottom Nav Item Color
-  static Color getActiveNavItemColor(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-          ? goldAccent
-          : const Color(0xFF0F172A);
+  // Active Bottom Nav Item Color (True Brand Gold #FFBF00)
+  static Color getActiveNavItemColor(BuildContext context) => goldAccent;
 
   // Official Brand Typography (Poppins with system fallbacks)
   static TextStyle fontPoppins({
@@ -278,12 +268,12 @@ class BkoTheme {
     );
   }
 
-  // Light ThemeData Definition (Black-Focused Premium)
+  // Light ThemeData Definition (Warm White & Signature Gold)
   static ThemeData get lightTheme {
     return ThemeData(
       brightness: Brightness.light,
       scaffoldBackgroundColor: lightBgObsidian,
-      primaryColor: const Color(0xFF0F172A),
+      primaryColor: goldAccent,
       pageTransitionsTheme: _pageTransitionsTheme,
       elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(

@@ -474,10 +474,20 @@ class AudioLivingBottomBar extends ConsumerWidget {
             tooltip:
                 active.isPlaying ? 'Mettre en pause' : 'Reprendre la lecture',
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            icon: Icon(
+            icon: Container(
+              width: 34,
+              height: 34,
+              decoration: const BoxDecoration(
+                color: BkoTheme.goldAccent,
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Icon(
                 active.isPlaying ? IconsaxPlusBold.pause : IconsaxPlusBold.play,
-                size: 22,
-                color: BkoTheme.getAccent(context)),
+                size: 18,
+                color: BkoTheme.onBrand,
+              ),
+            ),
             onPressed: () =>
                 ref.read(activeEpisodeProvider.notifier).togglePlayPause(),
           ),
@@ -579,7 +589,7 @@ class _AudioWaveState extends State<_AudioWave>
                         width: 3,
                         height: 22,
                         decoration: BoxDecoration(
-                            color: BkoTheme.getAccent(context),
+                            color: BkoTheme.goldAccent,
                             borderRadius: BorderRadius.circular(2))),
                   );
                 }),

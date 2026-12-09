@@ -91,6 +91,7 @@ class EpisodeListItem extends ConsumerWidget {
       }
     }
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgSurface = BkoTheme.getBgSurface(context);
     final bgElevated = BkoTheme.getBgSurfaceElevated(context);
     final border = BkoTheme.getBorderSubtle(context);
@@ -98,6 +99,7 @@ class EpisodeListItem extends ConsumerWidget {
     final textSec = BkoTheme.getTextSecondary(context);
     final textMuted = BkoTheme.getTextMuted(context);
     const goldAccent = BkoTheme.goldAccent;
+    final accentText = BkoTheme.getAccent(context);
 
     void handlePlayEpisode() {
       ref.read(localDiscoveryProvider).record(ep);
@@ -206,9 +208,11 @@ class EpisodeListItem extends ConsumerWidget {
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 6, vertical: 1.5),
                                 decoration: BoxDecoration(
-                                  color: bgElevated,
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: border),
+                                  color: isDark ? bgElevated : goldAccent,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: isDark ? border : goldAccent,
+                                  ),
                                 ),
                                 child: Text(
                                   reason.trim(),
@@ -217,7 +221,9 @@ class EpisodeListItem extends ConsumerWidget {
                                   style: BkoTheme.fontLato(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w700,
-                                    color: goldAccent,
+                                    color: isDark
+                                        ? goldAccent
+                                        : BkoTheme.onBrand,
                                   ),
                                 ),
                               ),
@@ -229,7 +235,7 @@ class EpisodeListItem extends ConsumerWidget {
                               style: BkoTheme.fontLato(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
-                                color: isCurrentEpisode ? goldAccent : textPri,
+                                color: isCurrentEpisode ? accentText : textPri,
                                 height: 1.25,
                               ),
                             ),
@@ -300,23 +306,15 @@ class EpisodeListItem extends ConsumerWidget {
                               width: 32,
                               height: 32,
                               alignment: Alignment.center,
-                              decoration: BoxDecoration(
+                              decoration: const BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: isPlaying ? goldAccent : bgElevated,
-                                border: airy
-                                    ? null
-                                    : Border.all(
-                                        color: isPlaying ? goldAccent : border,
-                                        width: 1,
-                                      ),
+                                color: goldAccent,
                               ),
                               child: Icon(
                                 isPlaying
-                                    ? IconsaxPlusLinear.pause
-                                    : IconsaxPlusLinear.play,
-                                color: isPlaying
-                                    ? BkoTheme.onBrand
-                                    : BkoTheme.getAccent(context),
+                                    ? IconsaxPlusBold.pause
+                                    : IconsaxPlusBold.play,
+                                color: BkoTheme.onBrand,
                                 size: 14,
                               ),
                             ))),

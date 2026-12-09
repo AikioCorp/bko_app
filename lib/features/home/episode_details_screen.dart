@@ -708,8 +708,8 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(IconsaxPlusBold.video,
-                                  color: BkoTheme.getAccent(context), size: 16),
+                              const Icon(IconsaxPlusBold.video,
+                                  color: BkoTheme.goldAccent, size: 16),
                               const SizedBox(width: 6),
                               Text(
                                 'REGARDER EN VIDÉO',
@@ -886,9 +886,9 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
                                   ? Icons.downloading_rounded
                                   : Icons.download_rounded,
                           iconColor: isDownloaded
-                              ? BkoTheme.goldAccent
+                              ? BkoTheme.getAccent(context)
                               : isDownloading
-                                  ? BkoTheme.goldAccent
+                                  ? BkoTheme.getAccent(context)
                                   : textPri,
                           label: isDownloaded
                               ? 'Téléchargé'
@@ -940,7 +940,7 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
                         icon: _isSaved
                             ? Icons.bookmark_rounded
                             : Icons.bookmark_border_rounded,
-                        iconColor: _isSaved ? BkoTheme.goldAccent : textPri,
+                        iconColor: _isSaved ? BkoTheme.getAccent(context) : textPri,
                         label: _isSaved ? 'Enregistré' : 'Enregistrer',
                         onTap: _toggleSave,
                       ),

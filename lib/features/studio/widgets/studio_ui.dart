@@ -266,6 +266,34 @@ class StudioStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (tone == StudioBadgeTone.accent && !isDark) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: BkoTheme.goldAccent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 12, color: BkoTheme.onBrand),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              style: BkoTheme.fontPoppins(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: BkoTheme.onBrand,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     final color = switch (tone) {
       StudioBadgeTone.accent => BkoTheme.getAccent(context),
       StudioBadgeTone.success => BkoTheme.getSuccess(context),

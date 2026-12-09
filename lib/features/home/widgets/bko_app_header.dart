@@ -57,13 +57,13 @@ class BkoAppHeader extends ConsumerWidget implements PreferredSizeWidget {
     final text = BkoTheme.getTextPrimary(context);
     final avatarBg = isDark
         ? BkoTheme.getBgSurfaceElevated(context)
-        : BkoTheme.getPrimaryButtonBg(context);
+        : BkoTheme.goldAccent;
     final avatarBorderColor = isDark
         ? BkoTheme.getBorderStrong(context)
         : (avatarUrl.isNotEmpty
             ? BkoTheme.getBorderStrong(context)
-            : BkoTheme.getPrimaryButtonBg(context));
-    const avatarFg = BkoTheme.goldAccent;
+            : BkoTheme.goldAccent);
+    final avatarFg = isDark ? BkoTheme.goldAccent : BkoTheme.onBrand;
 
     return ColoredBox(
       color: BkoTheme.getBgObsidian(context),

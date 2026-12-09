@@ -149,7 +149,7 @@ class _FullAudioPlayerSheetState extends ConsumerState<FullAudioPlayerSheet> {
     final borderSub = isDark ? BkoTheme.darkBorderSubtle : BkoTheme.lightBorderSubtle;
     final textPri = isDark ? BkoTheme.darkTextPrimary : BkoTheme.lightTextPrimary;
     final handleColor = isDark ? Colors.white24 : Colors.black12;
-    final goldContrast = isDark ? BkoTheme.goldAccent : const Color(0xFFB45309);
+    final goldContrast = BkoTheme.getAccent(context);
 
     showModalBottomSheet(
       context: context,
@@ -235,7 +235,7 @@ class _FullAudioPlayerSheetState extends ConsumerState<FullAudioPlayerSheet> {
     final borderSub = isDark ? BkoTheme.darkBorderSubtle : BkoTheme.lightBorderSubtle;
     final textPri = isDark ? BkoTheme.darkTextPrimary : BkoTheme.lightTextPrimary;
     final handleColor = isDark ? Colors.white24 : Colors.black12;
-    final goldContrast = isDark ? BkoTheme.goldAccent : const Color(0xFFB45309);
+    final goldContrast = BkoTheme.getAccent(context);
 
     showModalBottomSheet(
       context: context,
@@ -341,7 +341,7 @@ class _FullAudioPlayerSheetState extends ConsumerState<FullAudioPlayerSheet> {
     final textSec = isDark ? BkoTheme.darkTextSecondary : BkoTheme.lightTextSecondary;
     final textMut = isDark ? BkoTheme.darkTextMuted : BkoTheme.lightTextMuted;
     final handleColor = isDark ? Colors.white24 : Colors.black12;
-    final goldContrast = isDark ? BkoTheme.goldAccent : const Color(0xFFB45309);
+    final goldContrast = BkoTheme.getAccent(context);
     final overlayStyle = isDark
         ? SystemUiOverlayStyle.light.copyWith(
             statusBarColor: Colors.transparent,

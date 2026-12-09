@@ -193,8 +193,7 @@ class AppearanceSettingsScreen extends ConsumerWidget {
 
     final bool previewIsLight = setting == AppThemeSetting.light ||
         (setting == AppThemeSetting.system && !isDarkEffective);
-    final Color previewAccent =
-        previewIsLight ? const Color(0xFF805B00) : BkoTheme.goldAccent;
+    const Color previewAccent = BkoTheme.goldAccent;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -253,13 +252,15 @@ class AppearanceSettingsScreen extends ConsumerWidget {
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: previewAccent.withValues(alpha: 0.16),
+                    color: previewIsLight
+                        ? BkoTheme.goldAccent
+                        : previewAccent.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Center(
                     child: Icon(
                       IconsaxPlusLinear.music,
-                      color: previewAccent,
+                      color: previewIsLight ? BkoTheme.onBrand : previewAccent,
                       size: 20,
                     ),
                   ),

@@ -132,8 +132,8 @@ class BkoMiniPlayer extends ConsumerWidget {
                                           padding: const EdgeInsets.symmetric(
                                               horizontal: 5, vertical: 1.5),
                                           decoration: BoxDecoration(
-                                            color: BkoTheme.getAccent(context)
-                                                .withValues(alpha: 0.15),
+                                            color: BkoTheme.goldAccent
+                                                .withValues(alpha: 0.22),
                                             borderRadius:
                                                 BorderRadius.circular(4),
                                           ),
@@ -250,8 +250,8 @@ class _SpringMiniPlayButtonState extends State<_SpringMiniPlayButton> {
 
   @override
   Widget build(BuildContext context) {
-    final playBtnBg = BkoTheme.getTextPrimary(context);
-    final playBtnIconColor = BkoTheme.getBgObsidian(context);
+    const playBtnBg = BkoTheme.goldAccent;
+    const playBtnIconColor = BkoTheme.onBrand;
 
     return Semantics(
       button: true,
@@ -271,13 +271,13 @@ class _SpringMiniPlayButtonState extends State<_SpringMiniPlayButton> {
           child: Container(
             width: 36,
             height: 36,
-            decoration: BoxDecoration(
+            decoration: const BoxDecoration(
               color: playBtnBg,
               shape: BoxShape.circle,
             ),
             child: Center(
               child: widget.isLoading
-                  ? EqualizerLoader(
+                  ? const EqualizerLoader(
                       size: 16,
                       color: playBtnIconColor,
                       isPlaying: true,
