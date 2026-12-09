@@ -86,7 +86,7 @@ class AuthLegalSheets {
         _Section(
           title: '4. Vos droits d\'accès et de suppression',
           body:
-              'Vous pouvez modifier vos informations à tout moment depuis votre profil ou demander la suppression définitive de votre compte par e-mail.',
+              'Vous pouvez modifier vos informations ou supprimer définitivement votre compte à tout moment depuis Profil > Confidentialité & Suppression du compte, ou sur bamakopodcast.studio/data-deletion.',
         ),
       ],
     );

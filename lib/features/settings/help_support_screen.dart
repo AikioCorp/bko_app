@@ -82,7 +82,7 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
           'subject': _subjectController.text.trim(),
           'category': _selectedCategory,
           'description': _descriptionController.text.trim(),
-          'appVersion': '1.0.0',
+          'appVersion': '1.0.2',
           'osVersion': kIsWeb ? 'Web' : Platform.operatingSystem,
         },
         token: token,

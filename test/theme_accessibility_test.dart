@@ -123,7 +123,19 @@ void main() {
                 .copyWith(textScaler: const TextScaler.linear(1.6)),
             child: child!),
         home: const OnboardingScreen()));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+
+    // Vérifier aussi les slides 2 et 3 sous texte agrandi
+    await tester.tap(find.text('Suivant'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Suivant'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
     expect(tester.takeException(), isNull);
   });
 }

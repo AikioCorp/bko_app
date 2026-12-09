@@ -215,17 +215,19 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
 
   SmartDownloadSettings get smartSettings {
     if (_smartSettingsReader != null) return _smartSettingsReader!();
-    if (_ref != null) return _ref!.read(smartDownloadSettingsProvider);
+    if (_ref != null && mounted) return _ref!.read(smartDownloadSettingsProvider);
     return _fallbackSmartSettings;
   }
 
   String? _readToken() {
     if (_tokenReader != null) return _tokenReader!();
+    if (!mounted) return null;
     return _ref?.read(authProvider).token;
   }
 
   bool _isAuthenticated() {
     if (_isAuthenticatedReader != null) return _isAuthenticatedReader!();
+    if (!mounted) return false;
     return _ref?.read(authProvider).isAuthenticated ?? false;
   }
 
@@ -659,7 +661,7 @@ class DownloadNotifier extends StateNotifier<List<DownloadTask>> {
           'deviceType': 'MOBILE',
           'deviceName': 'BKO Mobile ($platformName)',
           'osVersion': platformName,
-          'appVersion': '1.0.1',
+          'appVersion': '1.0.2',
         },
         token: token,
       ).catchError((_) => null);
@@ -952,7 +954,11 @@ final downloadProvider =
     StateNotifierProvider<DownloadNotifier, List<DownloadTask>>((ref) {
   final notifier = DownloadNotifier(ref);
   // Déclencher la synchronisation au démarrage si déjà connecté
-  Future.microtask(() => notifier.syncAll());
+  Future.microtask(() {
+    if (notifier.mounted) {
+      notifier.syncAll();
+    }
+  });
   return notifier;
 });
 

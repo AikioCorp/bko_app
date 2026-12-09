@@ -214,6 +214,7 @@ class SmartDownloadSettingsNotifier extends StateNotifier<SmartDownloadSettings>
 
   String? _readToken() {
     if (_tokenReader != null) return _tokenReader!();
+    if (!mounted) return null;
     final auth = _ref?.read(authProvider);
     if (auth == null || !auth.isAuthenticated) return null;
     return auth.token;
@@ -221,15 +222,18 @@ class SmartDownloadSettingsNotifier extends StateNotifier<SmartDownloadSettings>
 
   Future<void> initialize() async {
     await loadFromLocal();
+    if (!mounted) return;
     await syncFromServer();
   }
 
   Future<void> loadFromLocal() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
       final raw = prefs.getString(storageKey);
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw);
+        if (!mounted) return;
         if (decoded is Map<String, dynamic>) {
           state = SmartDownloadSettings.fromJson(decoded);
         } else if (decoded is Map) {

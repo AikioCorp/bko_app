@@ -48,7 +48,20 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     _ambientController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 6),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    if (disableAnimations) {
+      if (_ambientController.isAnimating) {
+        _ambientController.stop();
+      }
+    } else if (!_ambientController.isAnimating) {
+      _ambientController.repeat();
+    }
   }
 
   @override
@@ -177,25 +190,31 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 },
                 itemBuilder: (context, index) {
                   final slide = _slides[index];
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Column(
-                      children: [
-                        // Animated visual stage
-                        Expanded(
-                          flex: 6,
-                          child: Center(
-                            child: _buildSlideVisual(slide.type, accent),
+                  return LayoutBuilder(
+                    builder: (context, constraints) {
+                      return SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: constraints.maxHeight,
                           ),
-                        ),
-
-                        // Text copy
-                        Expanded(
-                          flex: 4,
                           child: Column(
-                            mainAxisAlignment: MainAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const SizedBox(height: 8),
+                              // Animated visual stage (decorative illustration)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                child: MediaQuery.withClampedTextScaling(
+                                  maxScaleFactor: 1.0,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: _buildSlideVisual(slide.type, accent),
+                                  ),
+                                ),
+                              ),
+
+                              // Text copy
+                              const SizedBox(height: 12),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -241,11 +260,12 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                                   color: BkoTheme.getTextSecondary(context),
                                 ),
                               ),
+                              const SizedBox(height: 12),
                             ],
                           ),
                         ),
-                      ],
-                    ),
+                      );
+                    },
                   );
                 },
               ),
@@ -280,27 +300,38 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   const SizedBox(height: 22),
 
                   // Primary CTA
-                  SizedBox(
-                    width: double.infinity,
-                    height: 54,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: double.infinity,
+                      minHeight: 54,
+                    ),
                     child: ElevatedButton(
                       onPressed: _nextPage,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: primaryBtnBg,
                         foregroundColor: primaryBtnFg,
                         elevation: 0,
+                        minimumSize: const Size(double.infinity, 54),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
                         ),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            isLast ? 'Commencer' : 'Suivant',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
+                          Flexible(
+                            child: Text(
+                              isLast ? 'Commencer' : 'Suivant',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -529,67 +560,75 @@ class _PlayerModeVisual extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 // Top row: Audio / Video animated pill + offline badge
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: surfaceElevated,
-                        borderRadius: BorderRadius.circular(99),
-                        border: Border.all(color: border, width: 1),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _modeChip(
-                            label: 'Audio',
-                            icon: IconsaxPlusBold.headphone,
-                            active: !isVideoMode,
-                            accent: accent,
-                            textSecondary: textSecondary,
+                SizedBox(
+                  width: double.infinity,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.center,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            color: surfaceElevated,
+                            borderRadius: BorderRadius.circular(99),
+                            border: Border.all(color: border, width: 1),
                           ),
-                          _modeChip(
-                            label: 'Vidéo',
-                            icon: IconsaxPlusBold.video_play,
-                            active: isVideoMode,
-                            accent: accent,
-                            textSecondary: textSecondary,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _modeChip(
+                                label: 'Audio',
+                                icon: IconsaxPlusBold.headphone,
+                                active: !isVideoMode,
+                                accent: accent,
+                                textSecondary: textSecondary,
+                              ),
+                              _modeChip(
+                                label: 'Vidéo',
+                                icon: IconsaxPlusBold.video_play,
+                                active: isVideoMode,
+                                accent: accent,
+                                textSecondary: textSecondary,
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: surfaceElevated,
+                            borderRadius: BorderRadius.circular(99),
+                            border: Border.all(color: border, width: 1),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                IconsaxPlusBold.sound,
+                                size: 13,
+                                color: accent,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'En continu',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: surfaceElevated,
-                        borderRadius: BorderRadius.circular(99),
-                        border: Border.all(color: border, width: 1),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            IconsaxPlusBold.sound,
-                            size: 13,
-                            color: accent,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            'En continu',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
 
                 const SizedBox(height: 18),

@@ -88,7 +88,7 @@ class AboutScreen extends StatelessWidget {
                     border: Border.all(color: BkoTheme.getBorderSubtle(context)),
                   ),
                   child: Text(
-                    'Version 1.0.0 (Build 2026.10)',
+                    'Version 1.0.2 (Build 3)',
                     style: BkoTheme.fontLato(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
@@ -177,7 +177,7 @@ class AboutScreen extends StatelessWidget {
                     showLicensePage(
                       context: context,
                       applicationName: 'Bamako Podcast',
-                      applicationVersion: '1.0.0',
+                      applicationVersion: '1.0.2',
                       applicationLegalese: '© 2026 Bamako Podcast. Tous droits réservés.',
                     );
                   },
