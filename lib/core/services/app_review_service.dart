@@ -62,9 +62,18 @@ class AppReviewService {
   static const String followedShowsKey = 'bko_review_followed_shows';
   static const String lastPromptedAtKey = 'bko_review_last_prompted_at_ms';
 
+  /// Identifiant numérique officiel App Store iOS de Bamako Podcast.
+  static const String officialAppStoreId = '6836292011';
+
+  /// URL officielle App Store iOS de Bamako Podcast.
+  static const String officialAppStoreUrl =
+      'https://apps.apple.com/app/bamako-podcast/id6836292011';
+
   /// Identifiant numérique App Store iOS configurable via `--dart-define=BKO_APP_STORE_ID=...`.
-  static const String defaultAppStoreId =
-      String.fromEnvironment('BKO_APP_STORE_ID', defaultValue: '');
+  static const String defaultAppStoreId = String.fromEnvironment(
+    'BKO_APP_STORE_ID',
+    defaultValue: officialAppStoreId,
+  );
 
   final AppReviewClient _client;
   final Future<SharedPreferences> Function() _prefsProvider;

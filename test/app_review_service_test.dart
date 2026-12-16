@@ -152,6 +152,27 @@ void main() {
     });
 
     test(
+        'utilise l’Apple App ID et l’URL App Store officiels par défaut sur iOS',
+        () async {
+      expect(AppReviewService.officialAppStoreId, '6836292011');
+      expect(AppReviewService.defaultAppStoreId, '6836292011');
+      expect(
+        AppReviewService.officialAppStoreUrl,
+        'https://apps.apple.com/app/bamako-podcast/id6836292011',
+      );
+
+      final iosDefaultClient = _FakeAppReviewClient();
+      final iosDefaultService = AppReviewService(
+        client: iosDefaultClient,
+        platformOverride: TargetPlatform.iOS,
+      );
+      expect(await iosDefaultService.openStoreListingOrReview(), isTrue);
+      expect(iosDefaultClient.openStoreListingCalls, 1);
+      expect(iosDefaultClient.lastAppStoreId, '6836292011');
+      expect(iosDefaultClient.requestReviewCalls, 0);
+    });
+
+    test(
         'openStoreListingOrReview ouvre la fiche store sur Android et iOS (avec appStoreId), sinon bascule sur requestReview',
         () async {
       final androidClient = _FakeAppReviewClient();
@@ -166,12 +187,12 @@ void main() {
       final iosWithIdClient = _FakeAppReviewClient();
       final iosWithIdService = AppReviewService(
         client: iosWithIdClient,
-        appStoreId: '6740001234',
+        appStoreId: '6836292011',
         platformOverride: TargetPlatform.iOS,
       );
       expect(await iosWithIdService.openStoreListingOrReview(), isTrue);
       expect(iosWithIdClient.openStoreListingCalls, 1);
-      expect(iosWithIdClient.lastAppStoreId, '6740001234');
+      expect(iosWithIdClient.lastAppStoreId, '6836292011');
 
       final iosNoIdClient = _FakeAppReviewClient();
       final iosNoIdService = AppReviewService(
