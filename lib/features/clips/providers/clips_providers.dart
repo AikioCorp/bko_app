@@ -314,6 +314,20 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
     }
   }
 
+  /// Passe le clip en J'aime sans jamais retirer un J'aime déjà actif (double-tap TikTok).
+  Future<bool> likeOnly(String clipId) async {
+    final idx = state.items.indexWhere((c) => c.id == clipId);
+    if (idx < 0) return false;
+    if (state.items[idx].liked) return true;
+    return toggleLike(clipId);
+  }
+
+  /// Met à jour immédiatement le compteur de commentaires d'un clip dans le flux.
+  void setCommentsCount(String clipId, int commentsCount) {
+    final safeCount = commentsCount < 0 ? 0 : commentsCount;
+    _replaceClip(clipId, (c) => c.copyWith(commentsCount: safeCount));
+  }
+
   void _replaceClip(String clipId, ClipModel Function(ClipModel) transform) {
     final idx = state.items.indexWhere((c) => c.id == clipId);
     if (idx < 0) return;

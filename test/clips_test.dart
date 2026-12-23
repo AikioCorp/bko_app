@@ -3,10 +3,12 @@ import 'package:bko_app/core/routing/app_router.dart';
 import 'package:bko_app/core/routing/deep_link_config.dart';
 import 'package:bko_app/core/theme/bko_theme.dart';
 import 'package:bko_app/features/auth/auth_controller.dart';
+import 'package:bko_app/features/clips/models/clip_comment_model.dart';
 import 'package:bko_app/features/clips/models/clip_model.dart';
 import 'package:bko_app/features/clips/providers/clips_providers.dart';
 import 'package:bko_app/features/clips/screens/clips_feed_screen.dart';
 import 'package:bko_app/features/clips/services/clips_service.dart';
+import 'package:bko_app/features/clips/widgets/clip_comments_sheet.dart';
 import 'package:bko_app/features/clips/widgets/clips_home_section.dart';
 import 'package:bko_app/features/shell/shell_providers.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +26,7 @@ Map<String, dynamic> _youtubeClipJson({
   bool liked = false,
   int likesCount = 12,
   int viewsCount = 150,
+  int commentsCount = 4,
 }) =>
     {
       'id': id,
@@ -36,6 +39,7 @@ Map<String, dynamic> _youtubeClipJson({
       'durationSeconds': 45,
       'viewsCount': viewsCount,
       'likesCount': likesCount,
+      'commentsCount': commentsCount,
       'liked': liked,
       'isFeatured': true,
       'publishedAt': '2026-12-20T12:00:00.000Z',
@@ -105,6 +109,7 @@ void main() {
       expect(clip.episode?.slug, 'episode-42');
       expect(clip.viewsCount, 150);
       expect(clip.likesCount, 12);
+      expect(clip.commentsCount, 4);
       expect(clip.liked, isFalse);
     });
 
@@ -120,19 +125,22 @@ void main() {
       expect(clip.podcast?.name, 'Studio Live');
     });
 
-    test('copyWith met à jour uniquement liked, likesCount et viewsCount', () {
+    test('copyWith met à jour uniquement liked, likesCount, commentsCount et viewsCount', () {
       final original = ClipModel.fromJson(_youtubeClipJson());
       final updated = original.copyWith(
         liked: true,
         likesCount: 13,
+        commentsCount: 7,
         viewsCount: 151,
       );
 
       expect(updated.id, original.id);
       expect(updated.liked, isTrue);
       expect(updated.likesCount, 13);
+      expect(updated.commentsCount, 7);
       expect(updated.viewsCount, 151);
       expect(original.liked, isFalse);
+      expect(original.commentsCount, 4);
     });
   });
 
@@ -610,7 +618,9 @@ void main() {
         'affiche l’écran "Tu as tout vu !" avec "Revoir les clips" qui vide et recharge',
         (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+        ClipsService.onboardingSeenStorageKey: true,
+      });
 
       final audio = FakeBkoAudioHandler();
       addTearDown(audio.dispose);
@@ -771,6 +781,434 @@ void main() {
       expect(notifier.state.items.first.id, 'clip-a');
       expect(notifier.state.hasMore, isTrue);
       notifier.dispose();
+    });
+
+    test('likeOnly aime un clip non aimé et ne retire jamais un J’aime déjà actif',
+        () async {
+      var likeCalls = 0;
+      final service = ClipsService(
+        getFn: (path, {token, bypassCache = false}) async => {
+          'items': [_youtubeClipJson(liked: false, likesCount: 12)],
+          'nextCursor': null,
+          'total': 1,
+        },
+        postFn: (path, body, {token}) async {
+          if (path.endsWith('/like')) {
+            likeCalls++;
+            return {'liked': true, 'likesCount': 13};
+          }
+          return {};
+        },
+      );
+
+      final notifier = ClipsFeedNotifier(
+        service: service,
+        tokenReader: () => 'jwt-token',
+      );
+      await notifier.loadInitial();
+
+      // Premier double-tap : aime le clip
+      await notifier.likeOnly('clip-1');
+      expect(likeCalls, 1);
+      expect(notifier.state.items.first.liked, isTrue);
+      expect(notifier.state.items.first.likesCount, 13);
+
+      // Second double-tap : ne retire JAMAIS le like
+      await notifier.likeOnly('clip-1');
+      expect(likeCalls, 1);
+      expect(notifier.state.items.first.liked, isTrue);
+      expect(notifier.state.items.first.likesCount, 13);
+
+      // Mise à jour immédiate de commentsCount
+      notifier.setCommentsCount('clip-1', 9);
+      expect(notifier.state.items.first.commentsCount, 9);
+
+      notifier.dispose();
+    });
+
+    testWidgets(
+        'tuto animé 1ère visite : s’affiche une seule fois et disparaît au tap sur Compris',
+        (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({});
+
+      final audio = FakeBkoAudioHandler();
+      addTearDown(audio.dispose);
+
+      final service = ClipsService(
+        getFn: (path, {token, bypassCache = false}) async {
+          if (path == '/me/following') return <dynamic>[];
+          return {
+            'items': [_uploadedClipJson()],
+            'nextCursor': null,
+            'total': 1,
+          };
+        },
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          audioHandlerProvider.overrideWithValue(audio),
+          authProvider.overrideWith(
+            (ref) => AuthNotifier.withInitialState(const AuthState()),
+          ),
+          clipsServiceProvider.overrideWithValue(service),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: BkoTheme.darkTheme,
+            home: const ClipsFeedScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byKey(const Key('clips_onboarding_overlay')), findsOneWidget);
+      expect(
+        find.text('Glisse vers le haut pour le clip suivant'),
+        findsOneWidget,
+      );
+      expect(find.text('Double-tape pour aimer'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('clips_onboarding_dismiss_button')));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byKey(const Key('clips_onboarding_overlay')), findsNothing);
+      expect(await service.hasSeenClipsOnboarding(), isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets(
+        'gestes TikTok : double-tap aime sans retirer, tap simple pause/lecture, bouton + Suivre',
+        (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+        ClipsService.onboardingSeenStorageKey: true,
+      });
+
+      final audio = FakeBkoAudioHandler();
+      addTearDown(audio.dispose);
+
+      var likeCalls = 0;
+      var followCalls = 0;
+      final service = ClipsService(
+        getFn: (path, {token, bypassCache = false}) async {
+          if (path == '/me/following') return <dynamic>[];
+          return {
+            'items': [_uploadedClipJson(id: 'clip-2')],
+            'nextCursor': null,
+            'total': 1,
+          };
+        },
+        postFn: (path, body, {token}) async {
+          if (path == '/clips/clip-2/like') {
+            likeCalls++;
+            return {'liked': true, 'likesCount': 6};
+          }
+          if (path == '/podcasts/pod-2/follow') {
+            followCalls++;
+            return {'following': true};
+          }
+          return {};
+        },
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          audioHandlerProvider.overrideWithValue(audio),
+          authProvider.overrideWith(
+            (ref) => AuthNotifier.withInitialState(
+              const AuthState(token: 'jwt-token', isAuthenticated: true),
+            ),
+          ),
+          clipsServiceProvider.overrideWithValue(service),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: BkoTheme.darkTheme,
+            home: const ClipsFeedScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Aucune icône Play au chargement
+      expect(find.byKey(const Key('clips_center_play_icon')), findsNothing);
+
+      // Tap simple -> Pause avec icône Play centrale
+      final surface = find.byKey(const Key('clip_gesture_surface_clip-2'));
+      await tester.tap(surface);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byKey(const Key('clips_center_play_icon')), findsOneWidget);
+
+      // Tap simple -> Lecture (icône Play disparaît)
+      await tester.tap(surface);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byKey(const Key('clips_center_play_icon')), findsNothing);
+
+      // Double-tap -> aime le clip
+      await tester.tap(surface);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(surface);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(likeCalls, 1);
+      expect(container.read(clipsFeedProvider).items.first.liked, isTrue);
+
+      // Second double-tap -> ne retire PAS le like
+      await tester.tap(surface);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(surface);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(likeCalls, 1);
+      expect(container.read(clipsFeedProvider).items.first.liked, isTrue);
+
+      // Bouton + Suivre sur avatar émission
+      await tester.tap(find.byKey(const Key('clips_follow_badge_pod-2')));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(followCalls, 1);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+
+  group('Commentaires Clips (modèle, service & ClipCommentsSheet)', () {
+    Map<String, dynamic> commentJson({
+      String id = 'com-1',
+      String? parentId,
+      String content = 'Super extrait !',
+      int likesCount = 3,
+      bool liked = false,
+      bool canDelete = true,
+      List<Map<String, dynamic>> replies = const [],
+    }) =>
+        {
+          'id': id,
+          'clipId': 'clip-1',
+          'parentId': parentId,
+          'content': content,
+          'likesCount': likesCount,
+          'liked': liked,
+          'repliesCount': replies.length,
+          'replies': replies,
+          'canDelete': canDelete,
+          'createdAt': DateTime.now()
+              .subtract(const Duration(minutes: 5))
+              .toIso8601String(),
+          'author': {
+            'id': 'u-1',
+            'name': 'Moussa',
+            'avatar': null,
+          },
+        };
+
+    test('ClipCommentModel parse auteur, réponses et copyWith', () {
+      final raw = commentJson(
+        replies: [
+          commentJson(
+            id: 'rep-1',
+            parentId: 'com-1',
+            content: 'Tout à fait !',
+          ),
+        ],
+      );
+      final model = ClipCommentModel.fromJson(raw);
+
+      expect(model.id, 'com-1');
+      expect(model.author.name, 'Moussa');
+      expect(model.repliesCount, 1);
+      expect(model.replies.length, 1);
+      expect(model.replies.first.parentId, 'com-1');
+      expect(model.canDelete, isTrue);
+
+      final liked = model.copyWith(liked: true, likesCount: 4);
+      expect(liked.liked, isTrue);
+      expect(liked.likesCount, 4);
+    });
+
+    test('ClipsService appelle fetchComments, addComment, toggleCommentLike et deleteComment',
+        () async {
+      final calls = <String>[];
+      final service = ClipsService(
+        getFn: (path, {token, bypassCache = false}) async {
+          calls.add('GET $path');
+          return {
+            'items': [commentJson()],
+            'nextCursor': 'next-1',
+            'total': 1,
+          };
+        },
+        postFn: (path, body, {token}) async {
+          calls.add('POST $path');
+          if (path.endsWith('/comments')) {
+            expect(body['content'], 'Bravo !');
+            expect(body['parentId'], 'com-1');
+            return {
+              'comment': commentJson(
+                id: 'rep-2',
+                parentId: 'com-1',
+                content: 'Bravo !',
+              ),
+              'commentsCount': 2,
+            };
+          }
+          return {'liked': true, 'likesCount': 4};
+        },
+        deleteFn: (path, {body, token}) async {
+          calls.add('DELETE $path');
+          return {'deleted': true, 'commentsCount': 1};
+        },
+      );
+
+      final page = await service.fetchComments('clip-1', limit: 20);
+      expect(page.items.length, 1);
+      expect(page.nextCursor, 'next-1');
+      expect(page.total, 1);
+
+      final added = await service.addComment(
+        'clip-1',
+        content: 'Bravo !',
+        parentId: 'com-1',
+        token: 'jwt',
+      );
+      expect(added.comment.id, 'rep-2');
+      expect(added.commentsCount, 2);
+
+      final likeRes = await service.toggleCommentLike(
+        'clip-1',
+        'com-1',
+        token: 'jwt',
+      );
+      expect(likeRes.liked, isTrue);
+      expect(likeRes.likesCount, 4);
+
+      final delRes = await service.deleteComment(
+        'clip-1',
+        'rep-2',
+        token: 'jwt',
+      );
+      expect(delRes.deleted, isTrue);
+      expect(delRes.commentsCount, 1);
+
+      expect(calls, [
+        'GET /clips/clip-1/comments?limit=20',
+        'POST /clips/clip-1/comments',
+        'POST /clips/clip-1/comments/com-1/like',
+        'DELETE /clips/clip-1/comments/rep-2',
+      ]);
+    });
+
+    testWidgets(
+        'ClipCommentsSheet affiche les commentaires, réponses, émoji rapide, ajout et suppression',
+        (tester) async {
+      final clip = ClipModel.fromJson(_youtubeClipJson(commentsCount: 2));
+      int? reportedCount;
+
+      final service = ClipsService(
+        getFn: (path, {token, bypassCache = false}) async {
+          return {
+            'items': [
+              commentJson(
+                id: 'com-1',
+                content: 'Incroyable discussion',
+                replies: [
+                  commentJson(
+                    id: 'rep-1',
+                    parentId: 'com-1',
+                    content: 'Je confirme !',
+                  ),
+                ],
+              ),
+            ],
+            'nextCursor': null,
+            'total': 2,
+          };
+        },
+        postFn: (path, body, {token}) async {
+          if (path.endsWith('/comments')) {
+            return {
+              'comment': commentJson(
+                id: 'com-new',
+                content: body['content'] as String,
+              ),
+              'commentsCount': 3,
+            };
+          }
+          return {'liked': true, 'likesCount': 4};
+        },
+        deleteFn: (path, {body, token}) async {
+          return {'deleted': true, 'commentsCount': 2};
+        },
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(
+            (ref) => AuthNotifier.withInitialState(
+              const AuthState(token: 'jwt-token', isAuthenticated: true),
+            ),
+          ),
+          clipsServiceProvider.overrideWithValue(service),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: BkoTheme.darkTheme,
+            home: Scaffold(
+              body: ClipCommentsSheet(
+                clip: clip,
+                onCommentsCountChanged: (c) => reportedCount = c,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 commentaires'), findsOneWidget);
+      expect(find.text('Incroyable discussion'), findsOneWidget);
+      expect(find.text('Voir 1 réponse'), findsOneWidget);
+
+      // Déplier les réponses
+      await tester.tap(find.byKey(const Key('clip_expand_replies_com-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Je confirme !'), findsOneWidget);
+
+      // Like sur commentaire
+      await tester.tap(find.byKey(const Key('clip_comment_like_com-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('4'), findsOneWidget);
+
+      // Insertion émoji rapide + envoi
+      await tester.tap(find.byKey(const Key('clip_quick_emoji_🔥')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('clip_comment_send_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('3 commentaires'), findsOneWidget);
+      expect(reportedCount, 3);
+
+      // Suppression du commentaire créé
+      await tester.tap(find.byKey(const Key('clip_comment_delete_com-new')));
+      await tester.pumpAndSettle();
+      expect(find.text('2 commentaires'), findsOneWidget);
+      expect(reportedCount, 2);
     });
   });
 }

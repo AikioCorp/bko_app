@@ -87,6 +87,7 @@ class ClipModel {
   final int? durationSeconds;
   final int viewsCount;
   final int likesCount;
+  final int commentsCount;
   final bool liked;
   final bool isFeatured;
   final DateTime? publishedAt;
@@ -104,6 +105,7 @@ class ClipModel {
     this.durationSeconds,
     this.viewsCount = 0,
     this.likesCount = 0,
+    this.commentsCount = 0,
     this.liked = false,
     this.isFeatured = false,
     this.publishedAt,
@@ -131,6 +133,7 @@ class ClipModel {
       durationSeconds: _parseIntOrNull(json['durationSeconds']),
       viewsCount: _parseIntOrNull(json['viewsCount']) ?? 0,
       likesCount: _parseIntOrNull(json['likesCount']) ?? 0,
+      commentsCount: _parseIntOrNull(json['commentsCount']) ?? 0,
       liked: json['liked'] == true,
       isFeatured: json['isFeatured'] == true,
       publishedAt: rawPublished != null && rawPublished.isNotEmpty
@@ -185,6 +188,7 @@ class ClipModel {
   ClipModel copyWith({
     int? viewsCount,
     int? likesCount,
+    int? commentsCount,
     bool? liked,
   }) {
     return ClipModel(
@@ -198,6 +202,7 @@ class ClipModel {
       durationSeconds: durationSeconds,
       viewsCount: viewsCount ?? this.viewsCount,
       likesCount: likesCount ?? this.likesCount,
+      commentsCount: commentsCount ?? this.commentsCount,
       liked: liked ?? this.liked,
       isFeatured: isFeatured,
       publishedAt: publishedAt,
