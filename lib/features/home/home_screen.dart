@@ -26,6 +26,8 @@ import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/equalizer_loader.dart';
 import '../../core/widgets/skeleton_loaders.dart';
 import '../notifications/services/notification_destination_handler.dart';
+import '../clips/providers/clips_providers.dart';
+import '../clips/widgets/clips_home_section.dart';
 import 'home_providers.dart';
 import 'recommendation_providers.dart';
 import '../../core/local_discovery.dart';
@@ -87,6 +89,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.invalidate(trendingRecommendationsProvider);
     ref.invalidate(forYouRecommendationsProvider);
     ref.invalidate(recommendationShelvesProvider);
+    ref.invalidate(homeClipsProvider);
 
     await Future.wait([
       ref.read(homeDataProvider.notifier).refresh(
@@ -1137,6 +1140,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 ? refreshedShowSections
                                 : refreshedShowSections.take(1))
                             .map(_buildShelf),
+
+                      // Rubrique Clips (vidéos courtes verticales 9:16), juste après Top Émissions.
+                      if (_filterMode == 'ALL' || _filterMode == 'VIDEO')
+                        const ClipsHomeSection(),
                       if (_filterMode == 'SHOWS' &&
                           showSections.isEmpty &&
                           newShowSections.isEmpty)

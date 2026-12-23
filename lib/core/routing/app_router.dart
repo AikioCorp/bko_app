@@ -45,6 +45,7 @@ import '../../features/settings/help_support_screen.dart';
 import '../../features/settings/about_screen.dart';
 import '../../features/settings/become_creator_screen.dart';
 import '../../features/auth/suspended_screen.dart';
+import '../../features/clips/screens/clips_feed_screen.dart';
 import '../widgets/netflix_detail_sheet.dart';
 import 'deep_link_config.dart';
 
@@ -151,6 +152,20 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/admin/users',
       builder: (context, state) => const AdminUsersScreen(),
+    ),
+    GoRoute(
+      path: '/clips',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (context, state) {
+        final extraClipId = state.extra is String ? state.extra as String : null;
+        final initialClipId = state.uri.queryParameters['start'] ??
+            state.uri.queryParameters['clipId'] ??
+            extraClipId;
+        return ClipsFeedScreen(
+          initialClipId: initialClipId,
+          podcastId: state.uri.queryParameters['podcastId'],
+        );
+      },
     ),
     // Fiches émission & épisode avec transition non-opaque façon Netflix
     // (ouverture fluide + swipe-to-dismiss en carte arrondie sur fond flouté,

@@ -43,6 +43,15 @@ class BkoDeepLinks {
     return '$canonicalOrigin/podcasts/${Uri.encodeComponent(cleanPodcast)}/episodes/${Uri.encodeComponent(cleanEpisode)}';
   }
 
+  /// Génère le lien de partage canonique pour un clip vertical.
+  static String clipShareUrl(String clipId) {
+    final cleanId = clipId.trim();
+    if (cleanId.isEmpty) {
+      return '$canonicalOrigin/clips';
+    }
+    return '$canonicalOrigin/clips?start=${Uri.encodeComponent(cleanId)}';
+  }
+
   /// Résout n'importe quel lien entrant (App Link HTTPS, Universal Link, schéma
   /// `bamakopodcast://` ou `bko://`, ou chemin interne avec alias/slash final)
   /// vers une route GoRouter interne propre.
