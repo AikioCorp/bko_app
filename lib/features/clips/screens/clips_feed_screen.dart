@@ -29,7 +29,7 @@ import '../../../core/widgets/skeleton_loaders.dart';
 /// Écran plein écran vertical des Clips (format Reels / Shorts).
 /// - Pause automatiquement l'audio podcast en cours à l'ouverture.
 /// - Double-buffer YouTube (2 lecteurs alternés en IndexedStack) : le slot actif
-///   joue le clip N pendant que le slot standby pré-charge N+1 via `cueVideoById`.
+///   joue le clip N pendant que le slot standby pré-charge N+1 (lecture muette cachée).
 /// - Masque le flash natif `||` de YouTube grâce à un fondu différé de la miniature
 ///   (650 ms après `PlayerState.playing`, réapparition instantanée dès le swipe).
 /// - Pré-initialise le `VideoPlayerController` MP4 du clip N+1 et précharge les
@@ -88,7 +88,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
   static const int _precacheThumbnailAheadCount = 6;
   static const int _preloadMoreThreshold = 8;
   static const Duration _autoPlayCooldown = Duration(milliseconds: 450);
-  static const Duration _ytRevealDelay = Duration(milliseconds: 650);
+  static const Duration _ytRevealDelay = Duration(milliseconds: 80);
 
   PageController? _pageController;
   int _currentIndex = 0;
@@ -106,7 +106,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
   Timer? _ytRevealTimer;
   ProviderSubscription<int>? _tabSubscription;
 
-  // Double-buffer YouTube : slot actif joue N, slot standby pré-charge N+1 via cueVideoById.
+  // Double-buffer YouTube : slot actif joue N, slot standby pré-charge N+1 (lecture muette cachée).
   final List<_YtPlayerSlot> _ytSlots = <_YtPlayerSlot>[
     _YtPlayerSlot(),
     _YtPlayerSlot(),
@@ -413,10 +413,17 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
       _applyYoutubeMuteState();
       if (!_isPausedByUser && !_isLongPressPaused) {
         try {
+          // Le lecteur a déjà joué muet : retour au début, avec le son.
+          unawaited(
+            newActive.controller?.seekTo(seconds: 0, allowSeekAhead: true),
+          );
           unawaited(newActive.controller?.playVideo());
         } catch (_) {}
       }
       setState(() {});
+      if (newActive.isPlaying && !_isScrolling) {
+        _scheduleYoutubeOverlayReveal(ytId);
+      }
       _preloadNextYoutubeClip(items, index);
       return;
     }
@@ -498,7 +505,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
     if (standbySlot.controller == null) {
       final controller = _createYtController(
         videoId: nextYtId,
-        autoPlay: false,
+        autoPlay: !_isScreenPaused,
         mute: true,
       );
       if (controller == null) return;
@@ -516,7 +523,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
     standbySlot.resetPlaybackFlags();
     try {
       unawaited(standbySlot.controller!.mute());
-      unawaited(standbySlot.controller!.cueVideoById(videoId: nextYtId));
+      unawaited(standbySlot.controller!.loadVideoById(videoId: nextYtId));
     } catch (_) {}
   }
 
@@ -526,9 +533,18 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
     final isActiveSlot = slotIndex == _activeYtSlotIndex;
 
     if (!isActiveSlot) {
-      // Le slot standby ne doit jamais jouer tout seul en arrière-plan
+      // Le slot standby joue muet et caché pour être prêt au défilement.
       if (value.playerState == PlayerState.playing) {
-        _pauseSlot(slot);
+        slot.isPlaying = true;
+        try {
+          unawaited(slot.controller?.mute());
+          if (_isScreenPaused || !_isTabActive) {
+            unawaited(slot.controller?.pauseVideo());
+          }
+        } catch (_) {}
+      } else if (value.playerState == PlayerState.paused ||
+          value.playerState == PlayerState.ended) {
+        slot.isPlaying = false;
       }
       return;
     }
@@ -657,6 +673,11 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
       _applyYoutubeMuteState();
       try {
         unawaited(_activeYtSlot.controller?.playVideo());
+        final standby = _standbyYtSlot;
+        if (standby.controller != null && standby.videoId != null) {
+          unawaited(standby.controller?.mute());
+          unawaited(standby.controller?.playVideo());
+        }
       } catch (_) {}
     }
   }
@@ -1223,10 +1244,18 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: BkoTheme.mediaBackground,
-        body: Stack(
+        // Onglet du shell : la vidéo s'arrête AU-DESSUS de la barre de
+        // navigation (hauteur barre + zone système), avec un petit espace.
+        body: Padding(
+          padding: EdgeInsets.only(
+            bottom: widget.isShellTab
+                ? MediaQuery.paddingOf(context).bottom + 6
+                : 0,
+          ),
+          child: Stack(
           fit: StackFit.expand,
           children: [
-            // Double-buffer YouTube (slot actif + slot standby pré-chargé via cueVideoById)
+            // Double-buffer YouTube (slot actif + slot standby pré-chargé, lecture muette cachée)
             if (isTabActive && _hasAnyYtController)
               Positioned.fill(
                 key: const ValueKey('shared_clips_youtube_player'),
@@ -1492,6 +1521,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
                 ),
               ),
           ],
+        ),
         ),
       ),
     );
