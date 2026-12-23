@@ -452,7 +452,7 @@ void main() {
     });
 
     testWidgets(
-        'affiche la rangée Clips 9:16 avec badge compteur, titre, émission et durée',
+        'affiche la rangée Clips 9:16 sans badge compteur, avec titre, émission et durée',
         (tester) async {
       final router = GoRouter(
         routes: [
@@ -494,8 +494,8 @@ void main() {
 
       expect(find.byKey(const Key('home_clips_section')), findsOneWidget);
       expect(find.text('Clips'), findsOneWidget);
-      expect(find.byKey(const Key('home_clips_count_badge')), findsOneWidget);
-      expect(find.text('134 clips'), findsOneWidget);
+      expect(find.byKey(const Key('home_clips_count_badge')), findsNothing);
+      expect(find.text('134 clips'), findsNothing);
       expect(find.text('Voir tout'), findsOneWidget);
       expect(find.text('Extrait & moment fort'), findsOneWidget);
       expect(find.text('Le Débat du Soir'), findsOneWidget);
@@ -506,7 +506,8 @@ void main() {
       expect(find.text('Clips:'), findsOneWidget);
     });
 
-    testWidgets('affiche le badge "X nouveaux" quand unseenTotal < totalAvailable',
+    testWidgets(
+        'n’affiche pas de badge compteur même quand unseenTotal < totalAvailable',
         (tester) async {
       final clip = ClipModel.fromJson(_youtubeClipJson());
       await tester.pumpWidget(
@@ -529,7 +530,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('12 nouveaux'), findsOneWidget);
+      expect(find.byKey(const Key('home_clips_count_badge')), findsNothing);
+      expect(find.text('12 nouveaux'), findsNothing);
+      expect(find.text('134 clips'), findsNothing);
     });
   });
 
@@ -664,6 +667,11 @@ void main() {
 
       expect(find.byKey(const Key('clips_all_seen_view')), findsOneWidget);
       expect(find.text('Tu as tout vu !'), findsOneWidget);
+      expect(
+        find.text('Tu as déjà parcouru tous les clips disponibles.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('134'), findsNothing);
       expect(find.text('Revoir les clips'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('clips_replay_button')));
@@ -671,11 +679,98 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(cleared, isTrue);
-      expect(find.byKey(const Key('clips_counter_badge')), findsOneWidget);
-      expect(find.text('1 / 134'), findsOneWidget);
+      expect(find.byKey(const Key('clips_vertical_pager')), findsOneWidget);
+      expect(find.byKey(const Key('clips_counter_badge')), findsNothing);
+      expect(find.text('1 / 134'), findsNothing);
+      expect(find.byKey(const Key('clips_mute_button')), findsOneWidget);
+      expect(find.text('Son'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('clips_mute_button')));
+      await tester.pump();
+      expect(find.text('Muet'), findsOneWidget);
 
       // Démonte avant les 3s pour vérifier qu'aucun timer ne reste pendant
       await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets(
+        'en mode onglet inactif (Accueil), ne charge ni le flux ni la WebView YouTube',
+        (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({});
+
+      final audio = FakeBkoAudioHandler();
+      addTearDown(audio.dispose);
+
+      var fetchCount = 0;
+      final service = ClipsService(
+        getFn: (path, {token, bypassCache = false}) async {
+          fetchCount++;
+          return {
+            'items': [_youtubeClipJson()],
+            'nextCursor': null,
+            'total': 1,
+          };
+        },
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          audioHandlerProvider.overrideWithValue(audio),
+          authProvider.overrideWith(
+            (ref) => AuthNotifier.withInitialState(const AuthState()),
+          ),
+          clipsServiceProvider.overrideWithValue(service),
+          activeShellTabIndexProvider.overrideWith((ref) => 0),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: BkoTheme.darkTheme,
+            home: const ClipsFeedScreen(isShellTab: true),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(fetchCount, 0);
+      expect(
+        find.byKey(const ValueKey('shared_clips_youtube_player')),
+        findsNothing,
+      );
+    });
+
+    test('seedFromHomePage pré-remplit le flux sans appel réseau', () {
+      final service = ClipsService(
+        getFn: (path, {token, bypassCache = false}) async => {
+          'items': <dynamic>[],
+        },
+      );
+      final notifier = ClipsFeedNotifier(
+        service: service,
+        tokenReader: () => null,
+      );
+      final homePage = ClipsPage(
+        items: [
+          ClipModel.fromJson(_youtubeClipJson(id: 'clip-a')),
+          ClipModel.fromJson(_uploadedClipJson(id: 'clip-b')),
+        ],
+        nextCursor: 'cursor-1',
+        total: 10,
+        totalAvailable: 10,
+        unseenTotal: 10,
+      );
+
+      final idx = notifier.seedFromHomePage(homePage, initialClipId: 'clip-b');
+      expect(idx, 1);
+      expect(notifier.state.items.length, 2);
+      expect(notifier.state.items.first.id, 'clip-a');
+      expect(notifier.state.hasMore, isTrue);
+      notifier.dispose();
     });
   });
 }

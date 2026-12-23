@@ -125,6 +125,34 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
         _tokenReader = tokenReader,
         super(const ClipsFeedState());
 
+  /// Pré-remplit immédiatement l'état depuis les clips déjà chargés sur l'accueil
+  /// pour une ouverture instantanée sans attendre un second appel réseau.
+  int seedFromHomePage(ClipsPage page, {String? initialClipId}) {
+    if (state.items.isNotEmpty || page.items.isEmpty) return 0;
+
+    final list = List<ClipModel>.from(page.items);
+    final cleanStartId = initialClipId?.trim();
+    var initialIndex = 0;
+    if (cleanStartId != null && cleanStartId.isNotEmpty) {
+      final idx = list.indexWhere((c) => c.id == cleanStartId);
+      if (idx >= 0) {
+        initialIndex = idx;
+      }
+    }
+
+    state = ClipsFeedState(
+      items: list,
+      nextCursor: page.nextCursor,
+      total: page.total,
+      totalAvailable: page.totalAvailable,
+      unseenTotal: page.unseenTotal,
+      isLoading: false,
+      isLoadingMore: false,
+      hasLoadedOnce: false,
+    );
+    return initialIndex;
+  }
+
   Future<int> loadInitial({
     String? initialClipId,
     String? podcastId,

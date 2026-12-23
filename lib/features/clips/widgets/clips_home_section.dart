@@ -29,7 +29,6 @@ class ClipsHomeSection extends ConsumerWidget {
 
     final textPri = BkoTheme.getTextPrimary(context);
     final accent = BkoTheme.getAccent(context);
-    final badgeLabel = _buildCountBadgeLabel(page);
 
     return Column(
       key: const Key('home_clips_section'),
@@ -40,52 +39,14 @@ class ClipsHomeSection extends ConsumerWidget {
           child: Row(
             children: [
               Expanded(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Clips',
-                      style: BkoTheme.fontPoppins(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.5,
-                        color: textPri,
-                      ),
-                    ),
-                    if (badgeLabel != null) ...[
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Container(
-                          key: const Key('home_clips_count_badge'),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: BkoTheme.getBgSurfaceElevated(context),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: BkoTheme.getBorderSubtle(context),
-                              width: 1,
-                            ),
-                          ),
-                          child: Text(
-                            badgeLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: BkoTheme.fontLato(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: page.unseenTotal > 0 &&
-                                      page.unseenTotal < page.totalAvailable
-                                  ? accent
-                                  : BkoTheme.getTextSecondary(context),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+                child: Text(
+                  'Clips',
+                  style: BkoTheme.fontPoppins(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.5,
+                    color: textPri,
+                  ),
                 ),
               ),
               BkoBounceable(
@@ -149,16 +110,6 @@ class ClipsHomeSection extends ConsumerWidget {
         const SizedBox(height: 24),
       ],
     );
-  }
-
-  static String? _buildCountBadgeLabel(ClipsPage page) {
-    final available =
-        page.totalAvailable > 0 ? page.totalAvailable : page.items.length;
-    if (available <= 0) return null;
-    if (page.unseenTotal > 0 && page.unseenTotal < available) {
-      return '${page.unseenTotal} ${page.unseenTotal > 1 ? 'nouveaux' : 'nouveau'}';
-    }
-    return '$available ${available > 1 ? 'clips' : 'clip'}';
   }
 }
 
