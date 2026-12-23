@@ -220,6 +220,7 @@ void main() {
       expect(manifest, contains('android:pathPrefix="/episodes"'));
       expect(manifest, contains('android:pathPrefix="/explore"'));
       expect(manifest, contains('android:pathPrefix="/categories"'));
+      expect(manifest, contains('android:path="/clips"'));
       expect(manifest, contains('android:pathPrefix="/app"'));
       expect(manifest, contains('android:scheme="bamakopodcast"'));
       expect(manifest, contains('android:scheme="bko"'));
