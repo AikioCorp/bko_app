@@ -1353,6 +1353,12 @@ final shellNavVisibilityProvider =
   return ShellNavVisibilityNotifier();
 });
 
+/// Index de l'onglet actif dans `AppShell` (0: Accueil, 1: Explorer, 2: Clips,
+/// 3: Bibliothèque, 4: Profil). Permet notamment au lecteur Clips de se mettre
+/// en pause dès que l'utilisateur quitte l'onglet et de recharger les non vus
+/// à sa réouverture.
+final activeShellTabIndexProvider = StateProvider<int>((ref) => 0);
+
 final isFullPlayerOpenProvider = StateProvider<bool>((ref) => false);
 
 /// ID de l'épisode dont le lecteur vidéo principal est actuellement affiché

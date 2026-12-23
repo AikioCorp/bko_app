@@ -211,12 +211,17 @@ class ClipsPage {
   final List<ClipModel> items;
   final String? nextCursor;
   final int total;
+  final int totalAvailable;
+  final int unseenTotal;
 
   const ClipsPage({
     required this.items,
     this.nextCursor,
     this.total = 0,
-  });
+    int? totalAvailable,
+    int? unseenTotal,
+  })  : totalAvailable = totalAvailable ?? total,
+        unseenTotal = unseenTotal ?? total;
 
   static const ClipsPage empty = ClipsPage(items: []);
 

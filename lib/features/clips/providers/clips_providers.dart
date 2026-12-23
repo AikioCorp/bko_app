@@ -7,18 +7,57 @@ final clipsServiceProvider = Provider<ClipsService>((ref) {
   return const ClipsService();
 });
 
-/// Liste des clips affichés sur la rangée « Clips » de l'accueil.
-/// Retourne toujours une liste vide en cas de 404 ou d'erreur réseau.
-final homeClipsProvider = FutureProvider<List<ClipModel>>((ref) async {
+/// Page des clips affichés sur la rangée « Clips » de l'accueil.
+/// Priorise les clips non vus, avec fallback automatique sur tous les clips si tout est déjà vu.
+final homeClipsPageProvider = FutureProvider<ClipsPage>((ref) async {
   final service = ref.watch(clipsServiceProvider);
   final token = ref.watch(authProvider.select((s) => s.token));
-  final page = await service.fetchClips(limit: 12, token: token);
+  final localSeenIds = await service.getLocalSeenIds();
+
+  final unseenPage = await service.fetchClips(
+    limit: 12,
+    excludeSeen: true,
+    excludeIds: localSeenIds,
+    token: token,
+  );
+  if (unseenPage.items.isNotEmpty) {
+    return unseenPage;
+  }
+
+  // Fallback sur tous les clips si tout a déjà été vu
+  if (unseenPage.totalAvailable > 0 || localSeenIds.isNotEmpty) {
+    final allPage = await service.fetchClips(
+      limit: 12,
+      excludeSeen: false,
+      token: token,
+    );
+    return ClipsPage(
+      items: allPage.items,
+      nextCursor: allPage.nextCursor,
+      total: allPage.total,
+      totalAvailable: allPage.totalAvailable > 0
+          ? allPage.totalAvailable
+          : unseenPage.totalAvailable,
+      unseenTotal: 0,
+    );
+  }
+
+  return unseenPage;
+});
+
+/// Liste des clips affichés sur la rangée « Clips » de l'accueil (compatibilité).
+/// Retourne toujours une liste vide en cas de 404 ou d'erreur réseau.
+final homeClipsProvider = FutureProvider<List<ClipModel>>((ref) async {
+  final page = await ref.watch(homeClipsPageProvider.future);
   return page.items;
 });
 
 class ClipsFeedState {
   final List<ClipModel> items;
   final String? nextCursor;
+  final int total;
+  final int totalAvailable;
+  final int unseenTotal;
   final bool isLoading;
   final bool isLoadingMore;
   final bool hasLoadedOnce;
@@ -26,6 +65,9 @@ class ClipsFeedState {
   const ClipsFeedState({
     this.items = const [],
     this.nextCursor,
+    this.total = 0,
+    this.totalAvailable = 0,
+    this.unseenTotal = 0,
     this.isLoading = false,
     this.isLoadingMore = false,
     this.hasLoadedOnce = false,
@@ -33,10 +75,24 @@ class ClipsFeedState {
 
   bool get hasMore => nextCursor != null && nextCursor!.isNotEmpty;
 
+  /// Vrai lorsque tous les clips disponibles ont déjà été vus.
+  bool get allSeen => hasLoadedOnce && items.isEmpty && totalAvailable > 0;
+
+  /// Nombre total réel à afficher dans le compteur (ex. `1 / 134`),
+  /// basé sur le serveur et jamais limité au seul lot chargé.
+  int get displayTotal {
+    final serverTotal =
+        unseenTotal > 0 ? unseenTotal : (total > 0 ? total : totalAvailable);
+    return serverTotal > items.length ? serverTotal : items.length;
+  }
+
   ClipsFeedState copyWith({
     List<ClipModel>? items,
     String? nextCursor,
     bool clearNextCursor = false,
+    int? total,
+    int? totalAvailable,
+    int? unseenTotal,
     bool? isLoading,
     bool? isLoadingMore,
     bool? hasLoadedOnce,
@@ -44,6 +100,9 @@ class ClipsFeedState {
     return ClipsFeedState(
       items: items ?? this.items,
       nextCursor: clearNextCursor ? null : (nextCursor ?? this.nextCursor),
+      total: total ?? this.total,
+      totalAvailable: totalAvailable ?? this.totalAvailable,
+      unseenTotal: unseenTotal ?? this.unseenTotal,
       isLoading: isLoading ?? this.isLoading,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       hasLoadedOnce: hasLoadedOnce ?? this.hasLoadedOnce,
@@ -56,6 +115,8 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
   final String? Function() _tokenReader;
   final Set<String> _viewedClipIds = <String>{};
   final Set<String> _likingClipIds = <String>{};
+  bool _sessionExcludeSeen = true;
+  List<String> _sessionExcludeIds = const <String>[];
 
   ClipsFeedNotifier({
     required ClipsService service,
@@ -64,21 +125,38 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
         _tokenReader = tokenReader,
         super(const ClipsFeedState());
 
-  Future<int> loadInitial({String? initialClipId, String? podcastId}) async {
+  Future<int> loadInitial({
+    String? initialClipId,
+    String? podcastId,
+    bool excludeSeen = true,
+  }) async {
     if (state.isLoading) return 0;
     state = state.copyWith(isLoading: true);
 
     final token = _tokenReader();
+    final cleanStartId = initialClipId?.trim();
+    final localSeen = excludeSeen
+        ? await _service.getLocalSeenIds()
+        : const <String>[];
+    final effectiveExcludeIds = cleanStartId != null && cleanStartId.isNotEmpty
+        ? localSeen.where((id) => id != cleanStartId).toList(growable: false)
+        : localSeen;
+
+    _sessionExcludeSeen = excludeSeen;
+    _sessionExcludeIds = effectiveExcludeIds;
+
     final page = await _service.fetchClips(
       limit: 20,
       podcastId: podcastId,
+      excludeSeen: excludeSeen,
+      excludeIds: effectiveExcludeIds,
       token: token,
+      bypassCache: true,
     );
 
     final list = List<ClipModel>.from(page.items);
     int initialIndex = 0;
 
-    final cleanStartId = initialClipId?.trim();
     if (cleanStartId != null && cleanStartId.isNotEmpty) {
       final existingIdx = list.indexWhere((c) => c.id == cleanStartId);
       if (existingIdx >= 0) {
@@ -99,6 +177,9 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
     state = ClipsFeedState(
       items: list,
       nextCursor: page.nextCursor,
+      total: page.total,
+      totalAvailable: page.totalAvailable,
+      unseenTotal: page.unseenTotal,
       isLoading: false,
       isLoadingMore: false,
       hasLoadedOnce: true,
@@ -114,6 +195,8 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
       limit: 20,
       cursor: state.nextCursor,
       podcastId: podcastId,
+      excludeSeen: _sessionExcludeSeen,
+      excludeIds: _sessionExcludeIds,
       token: _tokenReader(),
     );
 
@@ -126,18 +209,38 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
       items: [...state.items, ...appended],
       nextCursor: page.nextCursor,
       clearNextCursor: page.nextCursor == null || page.nextCursor!.isEmpty,
+      total: page.total > 0 ? page.total : state.total,
+      totalAvailable: page.totalAvailable > 0
+          ? page.totalAvailable
+          : state.totalAvailable,
+      unseenTotal:
+          page.unseenTotal > 0 ? page.unseenTotal : state.unseenTotal,
       isLoadingMore: false,
     );
   }
 
+  /// Marque un clip comme vu (API + SharedPreferences) sans le retirer de la session en cours.
   Future<void> markViewed(String clipId) async {
     if (clipId.isEmpty || !_viewedClipIds.add(clipId)) return;
+    await _service.markLocalSeen(clipId);
     final updatedViews = await _service.recordView(
       clipId,
       token: _tokenReader(),
     );
     if (!mounted || updatedViews == null) return;
     _replaceClip(clipId, (c) => c.copyWith(viewsCount: updatedViews));
+  }
+
+  /// Vide les clips vus (serveur + local) et recharge le flux complet.
+  Future<int> resetSeenAndReload({String? podcastId}) async {
+    if (state.isLoading) return 0;
+    state = state.copyWith(isLoading: true);
+    await _service.clearSeenClips(token: _tokenReader());
+    _viewedClipIds.clear();
+    _sessionExcludeIds = const <String>[];
+    if (!mounted) return 0;
+    state = state.copyWith(isLoading: false);
+    return loadInitial(podcastId: podcastId, excludeSeen: false);
   }
 
   Future<bool> toggleLike(String clipId) async {
@@ -150,7 +253,8 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
 
     final previous = state.items[idx];
     final nextLiked = !previous.liked;
-    final nextCount = (previous.likesCount + (nextLiked ? 1 : -1)).clamp(0, 1 << 30);
+    final nextCount =
+        (previous.likesCount + (nextLiked ? 1 : -1)).clamp(0, 1 << 30);
 
     _likingClipIds.add(clipId);
     // Mise à jour optimiste

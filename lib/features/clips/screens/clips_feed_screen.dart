@@ -27,14 +27,19 @@ import '../providers/clips_providers.dart';
 /// - Pause automatiquement l'audio podcast en cours à l'ouverture.
 /// - Lit les `YOUTUBE_SHORT` via `youtube_player_iframe` et les `UPLOADED_VIDEO` via `video_player`.
 /// - Précharge la page suivante via `nextCursor`.
+/// - Marque un clip comme vu après 3 secondes d'affichage (API + SharedPreferences).
 class ClipsFeedScreen extends ConsumerStatefulWidget {
   final String? initialClipId;
   final String? podcastId;
+  final bool isShellTab;
+  final Duration viewMarkDelay;
 
   const ClipsFeedScreen({
     super.key,
     this.initialClipId,
     this.podcastId,
+    this.isShellTab = false,
+    this.viewMarkDelay = const Duration(seconds: 3),
   });
 
   @override
@@ -42,23 +47,77 @@ class ClipsFeedScreen extends ConsumerStatefulWidget {
 }
 
 class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
+  static const int _clipsTabIndex = 2;
+
   PageController? _pageController;
   int _currentIndex = 0;
   bool _isScreenPaused = false;
+  Timer? _viewTimer;
+  ProviderSubscription<int>? _tabSubscription;
+
+  bool get _isTabActive =>
+      !widget.isShellTab ||
+      ref.read(activeShellTabIndexProvider) == _clipsTabIndex;
 
   @override
   void initState() {
     super.initState();
+    if (widget.isShellTab) {
+      _tabSubscription = ref.listenManual<int>(
+        activeShellTabIndexProvider,
+        (prev, next) {
+          if (!mounted) return;
+          if (next == _clipsTabIndex && prev != _clipsTabIndex) {
+            _onTabEntered();
+          } else if (prev == _clipsTabIndex && next != _clipsTabIndex) {
+            _onTabExited();
+          }
+        },
+      );
+    }
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _pauseActivePodcastAudio();
-      _loadInitialClips();
+      if (!mounted) return;
+      if (_isTabActive) {
+        _pauseActivePodcastAudio();
+        _loadInitialClips();
+      }
     });
   }
 
   @override
+  void didUpdateWidget(covariant ClipsFeedScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialClipId != widget.initialClipId &&
+        widget.initialClipId != null &&
+        widget.initialClipId!.trim().isNotEmpty &&
+        _isTabActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _pauseActivePodcastAudio();
+        _loadInitialClips();
+      });
+    }
+  }
+
+  @override
   void dispose() {
+    _viewTimer?.cancel();
+    _tabSubscription?.close();
     _pageController?.dispose();
     super.dispose();
+  }
+
+  void _onTabEntered() {
+    setState(() => _isScreenPaused = false);
+    _pauseActivePodcastAudio();
+    _loadInitialClips();
+  }
+
+  void _onTabExited() {
+    _viewTimer?.cancel();
+    setState(() => _isScreenPaused = true);
+    ref.invalidate(homeClipsPageProvider);
   }
 
   Future<void> _pauseActivePodcastAudio() async {
@@ -67,11 +126,22 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
     } catch (_) {}
   }
 
+  void _scheduleMarkViewed(String clipId) {
+    _viewTimer?.cancel();
+    if (clipId.isEmpty || _isScreenPaused || !_isTabActive) return;
+    _viewTimer = Timer(widget.viewMarkDelay, () {
+      if (!mounted || _isScreenPaused || !_isTabActive) return;
+      unawaited(ref.read(clipsFeedProvider.notifier).markViewed(clipId));
+    });
+  }
+
   Future<void> _loadInitialClips() async {
+    _viewTimer?.cancel();
     final notifier = ref.read(clipsFeedProvider.notifier);
     final startIdx = await notifier.loadInitial(
       initialClipId: widget.initialClipId,
       podcastId: widget.podcastId,
+      excludeSeen: true,
     );
     if (!mounted) return;
 
@@ -86,7 +156,34 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
     });
 
     if (items.isNotEmpty) {
-      unawaited(notifier.markViewed(items[clampedIndex].id));
+      _scheduleMarkViewed(items[clampedIndex].id);
+      _maybePreloadMore(clampedIndex, items.length);
+    }
+  }
+
+  Future<void> _handleReplayClips() async {
+    BkoHaptics.light();
+    _viewTimer?.cancel();
+    final notifier = ref.read(clipsFeedProvider.notifier);
+    final startIdx = await notifier.resetSeenAndReload(
+      podcastId: widget.podcastId,
+    );
+    if (!mounted) return;
+
+    ref.invalidate(homeClipsPageProvider);
+
+    final items = ref.read(clipsFeedProvider).items;
+    final clampedIndex =
+        items.isEmpty ? 0 : startIdx.clamp(0, items.length - 1);
+
+    setState(() {
+      _currentIndex = clampedIndex;
+      _pageController?.dispose();
+      _pageController = PageController(initialPage: clampedIndex);
+    });
+
+    if (items.isNotEmpty) {
+      _scheduleMarkViewed(items[clampedIndex].id);
       _maybePreloadMore(clampedIndex, items.length);
     }
   }
@@ -96,7 +193,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
     if (index < 0 || index >= items.length) return;
     setState(() => _currentIndex = index);
     BkoHaptics.select();
-    unawaited(ref.read(clipsFeedProvider.notifier).markViewed(items[index].id));
+    _scheduleMarkViewed(items[index].id);
     _maybePreloadMore(index, items.length);
   }
 
@@ -200,6 +297,8 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
   @override
   Widget build(BuildContext context) {
     final feedState = ref.watch(clipsFeedProvider);
+    final isTabActive = !widget.isShellTab ||
+        ref.watch(activeShellTabIndexProvider) == _clipsTabIndex;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -214,6 +313,11 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
                   strokeWidth: 2.5,
                   color: BkoTheme.goldAccent,
                 ),
+              )
+            else if (feedState.allSeen)
+              _AllSeenClipsView(
+                totalAvailable: feedState.totalAvailable,
+                onReplay: _handleReplayClips,
               )
             else if (feedState.hasLoadedOnce && feedState.items.isEmpty)
               _EmptyClipsView(
@@ -234,11 +338,13 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
                 onPageChanged: _onPageChanged,
                 itemBuilder: (context, index) {
                   final clip = feedState.items[index];
-                  final isActive = index == _currentIndex && !_isScreenPaused;
+                  final isActive =
+                      index == _currentIndex && !_isScreenPaused && isTabActive;
                   return _ClipSlideItem(
                     key: ValueKey('clip-${clip.id}'),
                     clip: clip,
                     isActive: isActive,
+                    bottomInset: widget.isShellTab ? 96 : 18,
                     onLike: () => _handleLike(clip),
                     onShare: () => _handleShare(clip),
                     onPrimaryCta: () => _handlePrimaryCta(clip),
@@ -252,7 +358,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
                 },
               ),
 
-            // Barre supérieure flottante (bouton retour + titre)
+            // Barre supérieure flottante (bouton retour + titre + compteur réel)
             Positioned(
               top: 0,
               left: 0,
@@ -260,20 +366,27 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
               child: SafeArea(
                 bottom: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 6, 16, 8),
+                  padding: EdgeInsets.fromLTRB(
+                    widget.isShellTab ? 18 : 8,
+                    widget.isShellTab ? 10 : 6,
+                    16,
+                    8,
+                  ),
                   child: Row(
                     children: [
-                      Container(
-                        decoration: BoxDecoration(
-                          color: BkoTheme.mediaScrim.withValues(alpha: 0.45),
-                          shape: BoxShape.circle,
+                      if (!widget.isShellTab) ...[
+                        Container(
+                          decoration: BoxDecoration(
+                            color: BkoTheme.mediaScrim.withValues(alpha: 0.45),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const AppBackButton(
+                            color: BkoTheme.onMedia,
+                            fallbackLocation: '/',
+                          ),
                         ),
-                        child: const AppBackButton(
-                          color: BkoTheme.onMedia,
-                          fallbackLocation: '/',
-                        ),
-                      ),
-                      const SizedBox(width: 8),
+                        const SizedBox(width: 8),
+                      ],
                       Text(
                         'Clips',
                         style: BkoTheme.fontPoppins(
@@ -282,6 +395,31 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
                           color: BkoTheme.onMedia,
                         ),
                       ),
+                      const Spacer(),
+                      if (feedState.items.isNotEmpty)
+                        Container(
+                          key: const Key('clips_counter_badge'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: BkoTheme.mediaScrim.withValues(alpha: 0.56),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: BkoTheme.onMedia.withValues(alpha: 0.16),
+                              width: 1,
+                            ),
+                          ),
+                          child: Text(
+                            '${_currentIndex + 1} / ${feedState.displayTotal}',
+                            style: BkoTheme.fontLato(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: BkoTheme.onMedia,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -297,6 +435,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
 class _ClipSlideItem extends StatefulWidget {
   final ClipModel clip;
   final bool isActive;
+  final double bottomInset;
   final VoidCallback onLike;
   final VoidCallback onShare;
   final VoidCallback onPrimaryCta;
@@ -306,6 +445,7 @@ class _ClipSlideItem extends StatefulWidget {
     super.key,
     required this.clip,
     required this.isActive,
+    this.bottomInset = 18,
     required this.onLike,
     required this.onShare,
     required this.onPrimaryCta,
@@ -659,7 +799,7 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
         SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 14, 18),
+            padding: EdgeInsets.fromLTRB(16, 0, 14, widget.bottomInset),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -963,6 +1103,108 @@ class _ClipMediaFallback extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _AllSeenClipsView extends StatelessWidget {
+  final int totalAvailable;
+  final VoidCallback onReplay;
+
+  const _AllSeenClipsView({
+    required this.totalAvailable,
+    required this.onReplay,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = totalAvailable == 1
+        ? 'Tu as déjà parcouru le clip disponible.'
+        : 'Tu as déjà parcouru les $totalAvailable clips disponibles.';
+
+    return Center(
+      key: const Key('clips_all_seen_view'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: BkoTheme.goldAccent.withValues(alpha: 0.14),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: BkoTheme.goldAccent.withValues(alpha: 0.35),
+                  width: 1.5,
+                ),
+              ),
+              child: const Center(
+                child: Icon(
+                  IconsaxPlusBold.tick_circle,
+                  size: 36,
+                  color: BkoTheme.goldAccent,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'Tu as tout vu !',
+              textAlign: TextAlign.center,
+              style: BkoTheme.fontPoppins(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: BkoTheme.onMedia,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: BkoTheme.fontLato(
+                fontSize: 13.5,
+                height: 1.35,
+                color: BkoTheme.onMedia.withValues(alpha: 0.74),
+              ),
+            ),
+            const SizedBox(height: 22),
+            BkoBounceable(
+              key: const Key('clips_replay_button'),
+              onTap: onReplay,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: BkoTheme.goldAccent,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      IconsaxPlusLinear.refresh,
+                      size: 18,
+                      color: BkoTheme.onBrand,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Revoir les clips',
+                      style: BkoTheme.fontPoppins(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: BkoTheme.onBrand,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -131,10 +131,13 @@ class _AppShellState extends ConsumerState<AppShell>
     if (location.startsWith('/explore') || location.startsWith('/search')) {
       return 1;
     }
-    if (location.startsWith('/library') || location.startsWith('/favorites')) {
+    if (location.startsWith('/clips')) {
       return 2;
     }
-    if (location.startsWith('/profile')) return 3;
+    if (location.startsWith('/library') || location.startsWith('/favorites')) {
+      return 3;
+    }
+    if (location.startsWith('/profile')) return 4;
     return 0;
   }
 
@@ -180,6 +183,10 @@ class _AppShellState extends ConsumerState<AppShell>
 
   void _onItemTapped(int index, BuildContext context) {
     ref.read(shellNavVisibilityProvider.notifier).setVisible(true);
+    ref.read(activeShellTabIndexProvider.notifier).state = index;
+    if (index == 2) {
+      unawaited(ref.read(activeEpisodeProvider.notifier).pause());
+    }
     if (widget.navigationShell != null) {
       widget.navigationShell!.goBranch(
         index,
@@ -195,9 +202,12 @@ class _AppShellState extends ConsumerState<AppShell>
         context.go('/explore');
         break;
       case 2:
-        context.go('/library');
+        context.go('/clips');
         break;
       case 3:
+        context.go('/library');
+        break;
+      case 4:
         context.go('/profile');
         break;
     }
@@ -206,6 +216,14 @@ class _AppShellState extends ConsumerState<AppShell>
   @override
   Widget build(BuildContext context) {
     final selectedIndex = _calculateSelectedIndex(context);
+    if (ref.read(activeShellTabIndexProvider) != selectedIndex) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            ref.read(activeShellTabIndexProvider) != selectedIndex) {
+          ref.read(activeShellTabIndexProvider.notifier).state = selectedIndex;
+        }
+      });
+    }
 
     ref.listen<AuthState>(authProvider, (prev, next) {
       if (next.isAuthenticated &&
@@ -235,8 +253,10 @@ class _AppShellState extends ConsumerState<AppShell>
       body: Stack(
         children: [
           NotificationListener<ScrollNotification>(
-            onNotification: (notification) =>
-                handleShellScrollNotification(notification, ref),
+            onNotification: (notification) {
+              if (selectedIndex == 2) return false;
+              return handleShellScrollNotification(notification, ref);
+            },
             child: widget.navigationShell ??
                 widget.child ??
                 const SizedBox.shrink(),
@@ -265,10 +285,24 @@ class AudioLivingBottomBar extends ConsumerWidget {
   static const _icons = [
     IconsaxPlusLinear.home_2,
     IconsaxPlusLinear.discover,
+    IconsaxPlusLinear.video_play,
     IconsaxPlusLinear.folder_2,
     IconsaxPlusLinear.profile_circle,
   ];
-  static const _labels = ['Accueil', 'Explorer', 'Bibliothèque', 'Profil'];
+  static const _activeIcons = [
+    IconsaxPlusBold.home_2,
+    IconsaxPlusBold.discover,
+    IconsaxPlusBold.video_play,
+    IconsaxPlusBold.folder_2,
+    IconsaxPlusBold.profile_circle,
+  ];
+  static const _labels = [
+    'Accueil',
+    'Explorer',
+    'Clips',
+    'Bibliothèque',
+    'Profil',
+  ];
   static const _duration = Duration(milliseconds: 360);
 
   @override
@@ -342,6 +376,7 @@ class AudioLivingBottomBar extends ConsumerWidget {
   }
 
   Widget _expanded(BuildContext context, WidgetRef ref, Duration duration) {
+    final safeIndex = selectedIndex.clamp(0, _icons.length - 1);
     return Padding(
       key: const ValueKey('audio-nav-expanded'),
       padding: const EdgeInsets.all(6),
@@ -353,7 +388,10 @@ class AudioLivingBottomBar extends ConsumerWidget {
               key: const ValueKey('audio-nav-indicator'),
               duration: duration,
               curve: Curves.easeOutCubic,
-              alignment: AlignmentDirectional(-1 + selectedIndex * 2 / 3, 0),
+              alignment: AlignmentDirectional(
+                -1 + safeIndex * 2 / (_icons.length - 1),
+                0,
+              ),
               child: Container(
                 width: width,
                 height: double.infinity,
@@ -365,7 +403,7 @@ class AudioLivingBottomBar extends ConsumerWidget {
             ),
             Row(
               children: List.generate(_icons.length, (index) {
-                final selected = selectedIndex == index;
+                final selected = safeIndex == index;
                 final color = selected
                     ? BkoTheme.onBrand
                     : BkoTheme.getTextSecondary(context);
@@ -389,17 +427,24 @@ class AudioLivingBottomBar extends ConsumerWidget {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(_icons[index], size: 22),
+                          Icon(
+                            selected ? _activeIcons[index] : _icons[index],
+                            size: 21,
+                          ),
                           const SizedBox(height: 2),
-                          Text(_labels[index],
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: BkoTheme.fontLato(
-                                  fontSize: 10,
-                                  fontWeight: selected
-                                      ? FontWeight.w800
-                                      : FontWeight.w600,
-                                  color: color)),
+                          Text(
+                            _labels[index],
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: BkoTheme.fontLato(
+                              fontSize: 9.5,
+                              fontWeight: selected
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                              color: color,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -415,6 +460,7 @@ class AudioLivingBottomBar extends ConsumerWidget {
 
   Widget _compact(BuildContext context, WidgetRef ref,
       ActiveEpisodeState active, bool showPlayer) {
+    final safeIndex = selectedIndex.clamp(0, _icons.length - 1);
     return Row(
       key: const ValueKey('audio-nav-compact'),
       children: [
@@ -422,13 +468,13 @@ class AudioLivingBottomBar extends ConsumerWidget {
           padding: const EdgeInsets.all(6),
           child: IconButton(
             key: const ValueKey('audio-nav-expand'),
-            tooltip: 'Déployer le menu : ${_labels[selectedIndex]}',
+            tooltip: 'Déployer le menu : ${_labels[safeIndex]}',
             style: IconButton.styleFrom(
               backgroundColor: BkoTheme.goldAccent,
               foregroundColor: BkoTheme.onBrand,
               fixedSize: const Size(48, 48),
             ),
-            icon: Icon(_icons[selectedIndex], size: 22),
+            icon: Icon(_activeIcons[safeIndex], size: 22),
             onPressed: () {
               BkoHaptics.select();
               // Keep the active branch and its scroll position intact.

@@ -153,20 +153,6 @@ final appRouter = GoRouter(
       path: '/admin/users',
       builder: (context, state) => const AdminUsersScreen(),
     ),
-    GoRoute(
-      path: '/clips',
-      parentNavigatorKey: rootNavigatorKey,
-      builder: (context, state) {
-        final extraClipId = state.extra is String ? state.extra as String : null;
-        final initialClipId = state.uri.queryParameters['start'] ??
-            state.uri.queryParameters['clipId'] ??
-            extraClipId;
-        return ClipsFeedScreen(
-          initialClipId: initialClipId,
-          podcastId: state.uri.queryParameters['podcastId'],
-        );
-      },
-    ),
     // Fiches émission & épisode avec transition non-opaque façon Netflix
     // (ouverture fluide + swipe-to-dismiss en carte arrondie sur fond flouté,
     // tout en conservant intacte la position de scroll de l'écran précédent).
@@ -252,7 +238,27 @@ final appRouter = GoRouter(
             ),
           ],
         ),
-        // Branch 2: Bibliothèque & Favoris
+        // Branch 2: Clips
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/clips',
+              builder: (context, state) {
+                final extraClipId =
+                    state.extra is String ? state.extra as String : null;
+                final initialClipId = state.uri.queryParameters['start'] ??
+                    state.uri.queryParameters['clipId'] ??
+                    extraClipId;
+                return ClipsFeedScreen(
+                  isShellTab: true,
+                  initialClipId: initialClipId,
+                  podcastId: state.uri.queryParameters['podcastId'],
+                );
+              },
+            ),
+          ],
+        ),
+        // Branch 3: Bibliothèque & Favoris
         StatefulShellBranch(
           routes: [
             GoRoute(
@@ -264,7 +270,7 @@ final appRouter = GoRouter(
             ),
           ],
         ),
-        // Branch 3: Profil
+        // Branch 4: Profil
         StatefulShellBranch(
           routes: [
             GoRoute(

@@ -157,18 +157,69 @@ void main() {
         limit: 12,
         cursor: 'cursor-1',
         podcastId: 'pod-1',
+        excludeSeen: true,
+        excludeIds: const ['clip-a', 'clip-b'],
         token: 'jwt-token',
       );
 
       expect(
         capturedPath,
-        '/clips?limit=12&cursor=cursor-1&podcastId=pod-1',
+        '/clips?limit=12&cursor=cursor-1&podcastId=pod-1&excludeSeen=true&excludeIds=clip-a%2Cclip-b',
       );
       expect(capturedToken, 'jwt-token');
       expect(page.items.length, 2);
       expect(page.nextCursor, 'cursor-2');
       expect(page.hasMore, isTrue);
       expect(page.total, 42);
+      expect(page.totalAvailable, 42);
+      expect(page.unseenTotal, 42);
+    });
+
+    test('parse totalAvailable et unseenTotal quand renvoyés par le serveur',
+        () async {
+      final service = ClipsService(
+        getFn: (path, {token, bypassCache = false}) async => {
+          'items': [_youtubeClipJson()],
+          'nextCursor': 'cursor-next',
+          'total': 134,
+          'totalAvailable': 150,
+          'unseenTotal': 134,
+        },
+      );
+
+      final page = await service.fetchClips();
+      expect(page.total, 134);
+      expect(page.totalAvailable, 150);
+      expect(page.unseenTotal, 134);
+    });
+
+    test('mémorise les clips vus dans SharedPreferences (plafond 500) et vide via clearSeenClips',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      String? deletedPath;
+      String? deletedToken;
+
+      final service = ClipsService(
+        deleteFn: (path, {body, token}) async {
+          deletedPath = path;
+          deletedToken = token;
+          return {'cleared': 12};
+        },
+      );
+
+      for (var i = 0; i < 505; i++) {
+        await service.markLocalSeen('clip-$i');
+      }
+      final stored = await service.getLocalSeenIds();
+      expect(stored.length, 500);
+      expect(stored.first, 'clip-5');
+      expect(stored.last, 'clip-504');
+
+      final cleared = await service.clearSeenClips(token: 'jwt-token');
+      expect(deletedPath, '/clips/seen');
+      expect(deletedToken, 'jwt-token');
+      expect(cleared, 12);
+      expect(await service.getLocalSeenIds(), isEmpty);
     });
 
     test('fetchClips est résilient sur 404 et retourne une page vide', () async {
@@ -230,18 +281,21 @@ void main() {
   });
 
   group('ClipsFeedNotifier', () {
-    test('markViewed envoie POST /view une seule fois par clip', () async {
+    test('markViewed envoie POST /view une seule fois par clip et sauvegarde localement', () async {
+      SharedPreferences.setMockInitialValues({});
       var viewCalls = 0;
       final service = ClipsService(
         getFn: (path, {token, bypassCache = false}) async => {
           'items': [_youtubeClipJson()],
           'nextCursor': null,
-          'total': 1,
+          'total': 134,
+          'totalAvailable': 150,
+          'unseenTotal': 134,
         },
         postFn: (path, body, {token}) async {
           if (path.endsWith('/view')) {
             viewCalls++;
-            return {'viewsCount': 151};
+            return {'viewsCount': 151, 'seen': true};
           }
           return {};
         },
@@ -252,11 +306,61 @@ void main() {
         tokenReader: () => 'jwt-token',
       );
       await notifier.loadInitial();
+      expect(notifier.state.displayTotal, 134);
+
       await notifier.markViewed('clip-1');
       await notifier.markViewed('clip-1');
 
       expect(viewCalls, 1);
+      expect(notifier.state.items.length, 1);
       expect(notifier.state.items.first.viewsCount, 151);
+      expect(await service.getLocalSeenIds(), contains('clip-1'));
+      notifier.dispose();
+    });
+
+    test('allSeen est vrai quand items est vide et totalAvailable > 0, puis resetSeenAndReload recharge',
+        () async {
+      SharedPreferences.setMockInitialValues({
+        ClipsService.seenStorageKey: ['clip-1'],
+      });
+      var resetDone = false;
+      final service = ClipsService(
+        getFn: (path, {token, bypassCache = false}) async {
+          if (!resetDone) {
+            return {
+              'items': <dynamic>[],
+              'nextCursor': null,
+              'total': 0,
+              'totalAvailable': 134,
+              'unseenTotal': 0,
+            };
+          }
+          return {
+            'items': [_youtubeClipJson()],
+            'nextCursor': null,
+            'total': 134,
+            'totalAvailable': 134,
+            'unseenTotal': 134,
+          };
+        },
+        deleteFn: (path, {body, token}) async {
+          resetDone = true;
+          return {'cleared': 134};
+        },
+      );
+
+      final notifier = ClipsFeedNotifier(
+        service: service,
+        tokenReader: () => 'jwt-token',
+      );
+      await notifier.loadInitial();
+      expect(notifier.state.allSeen, isTrue);
+
+      await notifier.resetSeenAndReload();
+      expect(notifier.state.allSeen, isFalse);
+      expect(notifier.state.items.length, 1);
+      expect(notifier.state.displayTotal, 134);
+      expect(await service.getLocalSeenIds(), isEmpty);
       notifier.dispose();
     });
 
@@ -333,7 +437,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            homeClipsProvider.overrideWith((ref) async => const <ClipModel>[]),
+            homeClipsPageProvider.overrideWith((ref) async => ClipsPage.empty),
           ],
           child: MaterialApp(
             theme: BkoTheme.darkTheme,
@@ -347,7 +451,8 @@ void main() {
       expect(find.text('Clips'), findsNothing);
     });
 
-    testWidgets('affiche la rangée Clips 9:16 avec titre, émission et durée',
+    testWidgets(
+        'affiche la rangée Clips 9:16 avec badge compteur, titre, émission et durée',
         (tester) async {
       final router = GoRouter(
         routes: [
@@ -370,7 +475,14 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            homeClipsProvider.overrideWith((ref) async => [clip]),
+            homeClipsPageProvider.overrideWith(
+              (ref) async => ClipsPage(
+                items: [clip],
+                total: 134,
+                totalAvailable: 134,
+                unseenTotal: 134,
+              ),
+            ),
           ],
           child: MaterialApp.router(
             theme: BkoTheme.darkTheme,
@@ -382,6 +494,8 @@ void main() {
 
       expect(find.byKey(const Key('home_clips_section')), findsOneWidget);
       expect(find.text('Clips'), findsOneWidget);
+      expect(find.byKey(const Key('home_clips_count_badge')), findsOneWidget);
+      expect(find.text('134 clips'), findsOneWidget);
       expect(find.text('Voir tout'), findsOneWidget);
       expect(find.text('Extrait & moment fort'), findsOneWidget);
       expect(find.text('Le Débat du Soir'), findsOneWidget);
@@ -390,6 +504,32 @@ void main() {
       await tester.tap(find.text('Voir tout'));
       await tester.pumpAndSettle();
       expect(find.text('Clips:'), findsOneWidget);
+    });
+
+    testWidgets('affiche le badge "X nouveaux" quand unseenTotal < totalAvailable',
+        (tester) async {
+      final clip = ClipModel.fromJson(_youtubeClipJson());
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            homeClipsPageProvider.overrideWith(
+              (ref) async => ClipsPage(
+                items: [clip],
+                total: 12,
+                totalAvailable: 134,
+                unseenTotal: 12,
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: BkoTheme.darkTheme,
+            home: const Scaffold(body: ClipsHomeSection()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('12 nouveaux'), findsOneWidget);
     });
   });
 
@@ -461,6 +601,81 @@ void main() {
         find.text('Aucun clip disponible pour le moment'),
         findsOneWidget,
       );
+    });
+
+    testWidgets(
+        'affiche l’écran "Tu as tout vu !" avec "Revoir les clips" qui vide et recharge',
+        (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({});
+
+      final audio = FakeBkoAudioHandler();
+      addTearDown(audio.dispose);
+
+      var cleared = false;
+      final service = ClipsService(
+        getFn: (path, {token, bypassCache = false}) async {
+          if (!cleared) {
+            return {
+              'items': <dynamic>[],
+              'nextCursor': null,
+              'total': 0,
+              'totalAvailable': 134,
+              'unseenTotal': 0,
+            };
+          }
+          return {
+            'items': [_uploadedClipJson()],
+            'nextCursor': null,
+            'total': 134,
+            'totalAvailable': 134,
+            'unseenTotal': 134,
+          };
+        },
+        deleteFn: (path, {body, token}) async {
+          cleared = true;
+          return {'cleared': 134};
+        },
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          audioHandlerProvider.overrideWithValue(audio),
+          authProvider.overrideWith(
+            (ref) => AuthNotifier.withInitialState(
+              const AuthState(token: 'jwt-token', isAuthenticated: true),
+            ),
+          ),
+          clipsServiceProvider.overrideWithValue(service),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: BkoTheme.darkTheme,
+            home: const ClipsFeedScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('clips_all_seen_view')), findsOneWidget);
+      expect(find.text('Tu as tout vu !'), findsOneWidget);
+      expect(find.text('Revoir les clips'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('clips_replay_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(cleared, isTrue);
+      expect(find.byKey(const Key('clips_counter_badge')), findsOneWidget);
+      expect(find.text('1 / 134'), findsOneWidget);
+
+      // Démonte avant les 3s pour vérifier qu'aucun timer ne reste pendant
+      await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 }

@@ -260,13 +260,22 @@ void main() {
             find.byKey(const ValueKey('audio-nav-expanded')), findsOneWidget);
         expect(controller.offset, 250);
 
+        // Vérifie les 5 onglets (Accueil · Explorer · Clips · Bibliothèque · Profil)
         await tester.tap(find.byKey(const ValueKey('audio-tab-2')));
+        await tester.pump();
+        final clipsIndicator = tester.widget<AnimatedAlign>(
+            find.byKey(const ValueKey('audio-nav-indicator')));
+        expect((clipsIndicator.alignment as AlignmentDirectional).start,
+            closeTo(0.0, 0.001));
+        expect(container.read(_selected), 2);
+
+        await tester.tap(find.byKey(const ValueKey('audio-tab-3')));
         await tester.pump();
         final indicator = tester.widget<AnimatedAlign>(
             find.byKey(const ValueKey('audio-nav-indicator')));
         expect((indicator.alignment as AlignmentDirectional).start,
-            closeTo(1 / 3, 0.001));
-        expect(container.read(_selected), 2);
+            closeTo(0.5, 0.001));
+        expect(container.read(_selected), 3);
         controller.jumpTo(350);
         await tester.pump(const Duration(milliseconds: 400));
         if (active) {
