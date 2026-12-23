@@ -142,9 +142,92 @@ void main() {
       expect(original.liked, isFalse);
       expect(original.commentsCount, 4);
     });
+
+    test('cleanDisplayTitle retire #shorts et sérialise/désérialise via toJson',
+        () {
+      final clip = ClipModel.fromJson(
+        _youtubeClipJson(
+          title: 'Sankara et Compaoré : amis ou rivaux dès 1983 ? #shorts',
+        ),
+      );
+      expect(
+        clip.cleanDisplayTitle,
+        'Sankara et Compaoré : amis ou rivaux dès 1983 ?',
+      );
+
+      final roundTrip = ClipModel.fromJson(clip.toJson());
+      expect(roundTrip.id, clip.id);
+      expect(roundTrip.title, clip.title);
+      expect(roundTrip.podcast?.id, clip.podcast?.id);
+      expect(roundTrip.episode?.slug, clip.episode?.slug);
+    });
   });
 
   group('ClipsService', () {
+    test('interleaveByPodcast alterne les émissions en round-robin', () {
+      ClipModel makeClip(String id, String podId, String podName) =>
+          ClipModel.fromJson({
+            ..._uploadedClipJson(id: id, title: 'Clip $id'),
+            'podcast': {
+              'id': podId,
+              'slug': podId,
+              'name': podName,
+              'cover': null,
+            },
+          });
+
+      final input = [
+        makeClip('a1', 'pod-a', 'Argenlivre'),
+        makeClip('a2', 'pod-a', 'Argenlivre'),
+        makeClip('a3', 'pod-a', 'Argenlivre'),
+        makeClip('b1', 'pod-b', 'Studio Live'),
+        makeClip('b2', 'pod-b', 'Studio Live'),
+        makeClip('c1', 'pod-c', 'Débat'),
+      ];
+
+      final interleaved = ClipsService.interleaveByPodcast(input);
+      expect(
+        interleaved.map((c) => c.id).toList(),
+        ['a1', 'b1', 'c1', 'a2', 'b2', 'a3'],
+      );
+    });
+
+    test('saveCachedClipsPage et seedFromCache affichent les clips hors-ligne',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final service = ClipsService(
+        getFn: (path, {token, bypassCache = false}) async {
+          throw const ApiException('Hors ligne', statusCode: 0);
+        },
+      );
+
+      final page = ClipsPage(
+        items: [
+          ClipModel.fromJson(_youtubeClipJson(id: 'cached-1')),
+          ClipModel.fromJson(_uploadedClipJson(id: 'cached-2')),
+        ],
+        nextCursor: 'cursor-cached',
+        total: 2,
+      );
+      await service.saveCachedClipsPage(page);
+
+      final restored = await service.getCachedClipsPage();
+      expect(restored, isNotNull);
+      expect(restored!.items.length, 2);
+
+      final notifier = ClipsFeedNotifier(
+        service: service,
+        tokenReader: () => null,
+      );
+      final idx = await notifier.seedFromCache(initialClipId: 'cached-2');
+      expect(idx, 1);
+      expect(notifier.state.items.length, 2);
+
+      // Un appel réseau qui échoue conserve les clips en cache
+      await notifier.loadInitial();
+      expect(notifier.state.items.length, 2);
+      notifier.dispose();
+    });
     test('fetchClips transmet les paramètres et parse la page', () async {
       String? capturedPath;
       String? capturedToken;
@@ -947,6 +1030,8 @@ void main() {
 
       // Aucune icône Play au chargement
       expect(find.byKey(const Key('clips_center_play_icon')), findsNothing);
+      // Overlay minimaliste : bouton pill compact présent
+      expect(find.byKey(const Key('clips_primary_cta')), findsOneWidget);
 
       // Tap simple -> Pause avec icône Play centrale
       final surface = find.byKey(const Key('clip_gesture_surface_clip-2'));

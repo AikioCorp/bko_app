@@ -27,10 +27,12 @@ import '../widgets/clip_comments_sheet.dart';
 
 /// Écran plein écran vertical des Clips (format Reels / Shorts).
 /// - Pause automatiquement l'audio podcast en cours à l'ouverture.
-/// - Utilise UN SEUL `YoutubePlayerController` partagé pour tout le flux YouTube
-///   (jamais monté sur les slides inactifs ni lorsque l'onglet Clips est inactif).
-/// - Lit les `UPLOADED_VIDEO` via `video_player` uniquement sur le slide actif.
-/// - Précharge la page suivante via `nextCursor` et la miniature du clip suivant.
+/// - Double-buffer YouTube (2 lecteurs alternés en IndexedStack) : le slot actif
+///   joue le clip N pendant que le slot standby pré-charge N+1 via `cueVideoById`.
+/// - Masque le flash natif `||` de YouTube grâce à un fondu différé de la miniature
+///   (650 ms après `PlayerState.playing`, réapparition instantanée dès le swipe).
+/// - Pré-initialise le `VideoPlayerController` MP4 du clip N+1 et précharge les
+///   6 prochaines miniatures + cache local JSON dans SharedPreferences.
 /// - Marque un clip comme vu après 3 secondes d'affichage (API + SharedPreferences).
 class ClipsFeedScreen extends ConsumerStatefulWidget {
   final String? initialClipId;
@@ -50,11 +52,42 @@ class ClipsFeedScreen extends ConsumerStatefulWidget {
   ConsumerState<ClipsFeedScreen> createState() => _ClipsFeedScreenState();
 }
 
+class _YtPlayerSlot {
+  YoutubePlayerController? controller;
+  StreamSubscription<YoutubePlayerValue>? sub;
+  String? videoId;
+  bool isPlaying = false;
+  bool hasError = false;
+  int autoPlayAttempts = 0;
+  DateTime? lastAutoPlayAttemptAt;
+
+  void resetPlaybackFlags() {
+    isPlaying = false;
+    hasError = false;
+    autoPlayAttempts = 0;
+    lastAutoPlayAttemptAt = null;
+  }
+
+  void dispose() {
+    sub?.cancel();
+    sub = null;
+    try {
+      controller?.close();
+    } catch (_) {}
+    controller = null;
+    videoId = null;
+    resetPlaybackFlags();
+  }
+}
+
 class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
     with WidgetsBindingObserver {
   static const int _clipsTabIndex = 2;
   static const int _maxAutoPlayAttempts = 3;
+  static const int _precacheThumbnailAheadCount = 6;
+  static const int _preloadMoreThreshold = 8;
   static const Duration _autoPlayCooldown = Duration(milliseconds: 450);
+  static const Duration _ytRevealDelay = Duration(milliseconds: 650);
 
   PageController? _pageController;
   int _currentIndex = 0;
@@ -67,20 +100,32 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
   bool _hasCheckedOnboarding = false;
   final Set<String> _followedPodcastIds = <String>{};
   final Set<String> _followingBusyIds = <String>{};
+  final Set<String> _precachedThumbUrls = <String>{};
   Timer? _viewTimer;
+  Timer? _ytRevealTimer;
   ProviderSubscription<int>? _tabSubscription;
 
-  // Lecteur YouTube unique partagé pour tout le flux.
-  // Note : YoutubePlayerController configure déjà
-  // `setMediaPlaybackRequiresUserGesture(false)` sur Android et
-  // `mediaTypesRequiringUserAction: {}` sur iOS.
-  YoutubePlayerController? _sharedYtController;
-  StreamSubscription<YoutubePlayerValue>? _sharedYtSub;
-  String? _loadedYtVideoId;
-  bool _ytIsPlaying = false;
-  bool _ytFailed = false;
-  int _ytAutoPlayAttempts = 0;
-  DateTime? _lastAutoPlayAttemptAt;
+  // Double-buffer YouTube : slot actif joue N, slot standby pré-charge N+1 via cueVideoById.
+  final List<_YtPlayerSlot> _ytSlots = <_YtPlayerSlot>[
+    _YtPlayerSlot(),
+    _YtPlayerSlot(),
+  ];
+  int _activeYtSlotIndex = 0;
+  bool _ytOverlayRevealed = false;
+  String? _revealedYtVideoId;
+
+  // Pré-initialisation MP4 (UPLOADED_VIDEO) pour le clip actif et N+1.
+  final Map<String, VideoPlayerController> _mp4Controllers =
+      <String, VideoPlayerController>{};
+  final Set<String> _mp4ReadyIds = <String>{};
+  final Set<String> _mp4FailedIds = <String>{};
+
+  _YtPlayerSlot get _activeYtSlot => _ytSlots[_activeYtSlotIndex];
+  _YtPlayerSlot get _standbyYtSlot => _ytSlots[1 - _activeYtSlotIndex];
+  bool get _hasAnyYtController =>
+      _ytSlots[0].controller != null || _ytSlots[1].controller != null;
+  bool get _ytIsPlaying => _activeYtSlot.isPlaying;
+  bool get _ytFailed => _activeYtSlot.hasError;
 
   bool get _isTabActive =>
       !widget.isShellTab ||
@@ -153,8 +198,10 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _viewTimer?.cancel();
+    _ytRevealTimer?.cancel();
     _tabSubscription?.close();
     _disposeSharedYoutube();
+    _disposeAllMp4Controllers();
     _pageController?.dispose();
     super.dispose();
   }
@@ -173,12 +220,16 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
 
   void _onTabExited() {
     _viewTimer?.cancel();
+    _ytRevealTimer?.cancel();
     _disposeSharedYoutube();
+    _disposeAllMp4Controllers();
     setState(() {
       _isScreenPaused = true;
       _isPausedByUser = false;
       _isLongPressPaused = false;
       _isScrolling = false;
+      _ytOverlayRevealed = false;
+      _revealedYtVideoId = null;
     });
     ref.invalidate(homeClipsPageProvider);
   }
@@ -230,109 +281,280 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
     });
   }
 
-  void _precacheNextThumbnail(List<ClipModel> items, int index) {
-    if (!mounted) return;
-    final nextIndex = index + 1;
-    if (nextIndex < 0 || nextIndex >= items.length) return;
-    final thumbUrl = items[nextIndex].effectiveThumbnailUrl;
-    if (thumbUrl == null || thumbUrl.isEmpty) return;
-    unawaited(
-      precacheImage(
-        CachedNetworkImageProvider(thumbUrl),
-        context,
-        onError: (_, __) {},
-      ),
+  void _precacheUpcomingThumbnails(List<ClipModel> items, int index) {
+    if (!mounted || items.isEmpty) return;
+    final maxIdx =
+        math.min(items.length - 1, index + _precacheThumbnailAheadCount);
+    for (var i = index; i <= maxIdx; i++) {
+      if (i < 0) continue;
+      final thumbUrl = items[i].effectiveThumbnailUrl;
+      if (thumbUrl == null ||
+          thumbUrl.isEmpty ||
+          !_precachedThumbUrls.add(thumbUrl)) {
+        continue;
+      }
+      unawaited(
+        precacheImage(
+          CachedNetworkImageProvider(thumbUrl),
+          context,
+          onError: (_, __) {
+            _precachedThumbUrls.remove(thumbUrl);
+          },
+        ),
+      );
+    }
+  }
+
+  YoutubePlayerParams _buildYoutubeParams({required bool mute}) {
+    return YoutubePlayerParams(
+      origin: 'https://www.youtube-nocookie.com',
+      showControls: false,
+      showVideoAnnotations: false,
+      enableCaption: false,
+      showFullscreenButton: false,
+      loop: true,
+      mute: mute,
+      strictRelatedVideos: true,
+      playsInline: true,
+      pointerEvents: PointerEvents.none,
     );
   }
 
-  void _ensureSharedYoutubeForClip(ClipModel clip) {
-    if (!_isTabActive || _isScreenPaused) return;
+  YoutubePlayerController? _createYtController({
+    required String videoId,
+    required bool autoPlay,
+    required bool mute,
+  }) {
+    try {
+      return YoutubePlayerController.fromVideoId(
+        videoId: videoId,
+        autoPlay: autoPlay,
+        params: _buildYoutubeParams(mute: mute),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
+  void _hideYoutubeOverlayImmediately() {
+    _ytRevealTimer?.cancel();
+    _ytRevealTimer = null;
+    if (_ytOverlayRevealed) {
+      setState(() => _ytOverlayRevealed = false);
+    }
+  }
+
+  void _scheduleYoutubeOverlayReveal(String videoId) {
+    if (_ytOverlayRevealed && _revealedYtVideoId == videoId) return;
+    if (_ytRevealTimer?.isActive == true && _revealedYtVideoId == videoId) {
+      return;
+    }
+    _ytRevealTimer?.cancel();
+    _revealedYtVideoId = videoId;
+    _ytRevealTimer = Timer(_ytRevealDelay, () {
+      if (!mounted) return;
+      if (_isScrolling ||
+          !_isTabActive ||
+          _isScreenPaused ||
+          !_activeYtSlot.isPlaying ||
+          _activeYtSlot.videoId != videoId) {
+        return;
+      }
+      setState(() => _ytOverlayRevealed = true);
+    });
+  }
+
+  void _syncMediaForIndex(List<ClipModel> items, int index) {
+    if (!_isTabActive || _isScreenPaused) return;
+    if (index < 0 || index >= items.length) return;
+    _ensureSharedYoutubeForClip(items, index);
+    _syncMp4Preload(items, index);
+    _precacheUpcomingThumbnails(items, index);
+  }
+
+  void _ensureSharedYoutubeForClip(List<ClipModel> items, int index) {
+    if (!_isTabActive || _isScreenPaused) return;
+    if (index < 0 || index >= items.length) return;
+
+    final clip = items[index];
     if (!_isYoutubeClip(clip)) {
       _pauseSharedYoutube();
-      if (_ytIsPlaying || _ytFailed) {
-        setState(() {
-          _ytIsPlaying = false;
-          _ytFailed = false;
-        });
-      }
+      _hideYoutubeOverlayImmediately();
+      _preloadNextYoutubeClip(items, index);
       return;
     }
 
     final ytId = clip.resolvedYoutubeVideoId;
     if (ytId == null || ytId.isEmpty) {
-      setState(() {
-        _ytIsPlaying = false;
-        _ytFailed = true;
-      });
-      return;
-    }
-
-    if (_sharedYtController == null) {
-      final controller = YoutubePlayerController.fromVideoId(
-        videoId: ytId,
-        autoPlay: !_isPausedByUser && !_isLongPressPaused,
-        params: YoutubePlayerParams(
-          origin: 'https://www.youtube-nocookie.com',
-          showControls: false,
-          showFullscreenButton: false,
-          loop: true,
-          mute: _isMuted,
-          strictRelatedVideos: true,
-          playsInline: true,
-          pointerEvents: PointerEvents.none,
-        ),
-      );
-      _sharedYtController = controller;
-      _loadedYtVideoId = ytId;
-      _ytIsPlaying = false;
-      _ytFailed = false;
-      _ytAutoPlayAttempts = 0;
-      _lastAutoPlayAttemptAt = null;
-      _sharedYtSub = controller.listen(_onSharedYoutubeValue);
+      _hideYoutubeOverlayImmediately();
+      _activeYtSlot.isPlaying = false;
+      _activeYtSlot.hasError = true;
       setState(() {});
       return;
     }
 
-    if (_loadedYtVideoId != ytId) {
-      _loadedYtVideoId = ytId;
-      _ytAutoPlayAttempts = 0;
-      _lastAutoPlayAttemptAt = null;
-      setState(() {
-        _ytIsPlaying = false;
-        _ytFailed = false;
-      });
-      unawaited(_sharedYtController!.loadVideoById(videoId: ytId));
+    final activeSlot = _activeYtSlot;
+    final standbySlot = _standbyYtSlot;
+
+    // Cas 1 : le slot standby a déjà pré-chargé ce clip N+1 -> bascule instantanée !
+    if (standbySlot.controller != null && standbySlot.videoId == ytId) {
+      _pauseSlot(activeSlot);
+      activeSlot.isPlaying = false;
+      _activeYtSlotIndex = 1 - _activeYtSlotIndex;
+      final newActive = _activeYtSlot;
+      newActive.hasError = false;
+      newActive.autoPlayAttempts = 0;
+      newActive.lastAutoPlayAttemptAt = null;
+      _ytRevealTimer?.cancel();
+      _ytOverlayRevealed = false;
+      _revealedYtVideoId = ytId;
+
       _applyYoutubeMuteState();
+      if (!_isPausedByUser && !_isLongPressPaused) {
+        try {
+          unawaited(newActive.controller?.playVideo());
+        } catch (_) {}
+      }
+      setState(() {});
+      _preloadNextYoutubeClip(items, index);
+      return;
+    }
+
+    // Cas 2 : premier chargement sur le slot actif
+    if (activeSlot.controller == null) {
+      final controller = _createYtController(
+        videoId: ytId,
+        autoPlay: !_isPausedByUser && !_isLongPressPaused,
+        mute: _isMuted,
+      );
+      if (controller == null) {
+        activeSlot.hasError = true;
+        setState(() {});
+        return;
+      }
+      final slotIdx = _activeYtSlotIndex;
+      activeSlot.controller = controller;
+      activeSlot.videoId = ytId;
+      activeSlot.resetPlaybackFlags();
+      _ytRevealTimer?.cancel();
+      _ytOverlayRevealed = false;
+      _revealedYtVideoId = ytId;
+      activeSlot.sub = controller.listen(
+        (value) => _onSlotYoutubeValue(slotIdx, value),
+      );
+      setState(() {});
+      _preloadNextYoutubeClip(items, index);
+      return;
+    }
+
+    // Cas 3 : changement de vidéo sur le slot actif (saut non préchargé)
+    if (activeSlot.videoId != ytId) {
+      activeSlot.videoId = ytId;
+      activeSlot.resetPlaybackFlags();
+      _ytRevealTimer?.cancel();
+      _ytOverlayRevealed = false;
+      _revealedYtVideoId = ytId;
+      setState(() {});
+      try {
+        unawaited(activeSlot.controller!.loadVideoById(videoId: ytId));
+      } catch (_) {}
+      _applyYoutubeMuteState();
+      _preloadNextYoutubeClip(items, index);
     } else if (!_isPausedByUser &&
         !_isLongPressPaused &&
-        !_ytIsPlaying &&
-        !_ytFailed) {
+        !activeSlot.isPlaying &&
+        !activeSlot.hasError) {
       _triggerAutoPlayWithGuard();
+      _preloadNextYoutubeClip(items, index);
+    } else {
+      _preloadNextYoutubeClip(items, index);
     }
   }
 
-  void _onSharedYoutubeValue(YoutubePlayerValue value) {
+  /// Pré-charge le prochain clip YouTube (N+1) dans le slot standby via `cueVideoById`.
+  void _preloadNextYoutubeClip(List<ClipModel> items, int currentIndex) {
+    if (!_isTabActive || _isScreenPaused) return;
+    String? nextYtId;
+    final activeYtId = _activeYtSlot.videoId;
+    final limit = math.min(items.length - 1, currentIndex + 2);
+    for (var i = currentIndex + 1; i <= limit; i++) {
+      final candidate = items[i];
+      if (!_isYoutubeClip(candidate)) continue;
+      final id = candidate.resolvedYoutubeVideoId;
+      if (id != null && id.isNotEmpty && id != activeYtId) {
+        nextYtId = id;
+        break;
+      }
+    }
+    if (nextYtId == null) return;
+
+    final standbyIdx = 1 - _activeYtSlotIndex;
+    final standbySlot = _ytSlots[standbyIdx];
+    if (standbySlot.videoId == nextYtId && standbySlot.controller != null) {
+      return;
+    }
+
+    if (standbySlot.controller == null) {
+      final controller = _createYtController(
+        videoId: nextYtId,
+        autoPlay: false,
+        mute: true,
+      );
+      if (controller == null) return;
+      standbySlot.controller = controller;
+      standbySlot.videoId = nextYtId;
+      standbySlot.resetPlaybackFlags();
+      standbySlot.sub = controller.listen(
+        (value) => _onSlotYoutubeValue(standbyIdx, value),
+      );
+      if (mounted) setState(() {});
+      return;
+    }
+
+    standbySlot.videoId = nextYtId;
+    standbySlot.resetPlaybackFlags();
+    try {
+      unawaited(standbySlot.controller!.mute());
+      unawaited(standbySlot.controller!.cueVideoById(videoId: nextYtId));
+    } catch (_) {}
+  }
+
+  void _onSlotYoutubeValue(int slotIndex, YoutubePlayerValue value) {
     if (!mounted) return;
+    final slot = _ytSlots[slotIndex];
+    final isActiveSlot = slotIndex == _activeYtSlotIndex;
+
+    if (!isActiveSlot) {
+      // Le slot standby ne doit jamais jouer tout seul en arrière-plan
+      if (value.playerState == PlayerState.playing) {
+        _pauseSlot(slot);
+      }
+      return;
+    }
 
     if (value.hasError) {
-      if (!_ytFailed) {
+      if (!slot.hasError) {
+        _ytRevealTimer?.cancel();
         setState(() {
-          _ytFailed = true;
-          _ytIsPlaying = false;
+          slot.hasError = true;
+          slot.isPlaying = false;
+          _ytOverlayRevealed = false;
         });
       }
       return;
     }
 
     if (value.playerState == PlayerState.playing) {
-      _ytAutoPlayAttempts = 0;
+      slot.autoPlayAttempts = 0;
       _applyYoutubeMuteState();
-      if (!_ytIsPlaying || _ytFailed) {
-        setState(() {
-          _ytIsPlaying = true;
-          _ytFailed = false;
-        });
+      final wasPlaying = slot.isPlaying;
+      slot.isPlaying = true;
+      slot.hasError = false;
+      if (!wasPlaying) {
+        setState(() {});
+      }
+      if (!_isScrolling && slot.videoId != null) {
+        _scheduleYoutubeOverlayReveal(slot.videoId!);
       }
       return;
     }
@@ -342,10 +564,10 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
           !_isScreenPaused &&
           !_isPausedByUser &&
           !_isLongPressPaused) {
-        unawaited(
-          _sharedYtController?.seekTo(seconds: 0, allowSeekAhead: true),
-        );
-        unawaited(_sharedYtController?.playVideo());
+        try {
+          unawaited(slot.controller?.seekTo(seconds: 0, allowSeekAhead: true));
+          unawaited(slot.controller?.playVideo());
+        } catch (_) {}
       }
       return;
     }
@@ -356,38 +578,51 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
         !_isScreenPaused &&
         !_isPausedByUser &&
         !_isLongPressPaused &&
-        !_ytFailed) {
+        !slot.hasError) {
       _triggerAutoPlayWithGuard();
     }
   }
 
   void _triggerAutoPlayWithGuard() {
-    final controller = _sharedYtController;
+    final slot = _activeYtSlot;
+    final controller = slot.controller;
     if (controller == null) return;
-    if (_ytAutoPlayAttempts >= _maxAutoPlayAttempts) return;
+    if (slot.autoPlayAttempts >= _maxAutoPlayAttempts) return;
     final now = DateTime.now();
-    if (_lastAutoPlayAttemptAt != null &&
-        now.difference(_lastAutoPlayAttemptAt!) < _autoPlayCooldown) {
+    if (slot.lastAutoPlayAttemptAt != null &&
+        now.difference(slot.lastAutoPlayAttemptAt!) < _autoPlayCooldown) {
       return;
     }
-    _ytAutoPlayAttempts++;
-    _lastAutoPlayAttemptAt = now;
+    slot.autoPlayAttempts++;
+    slot.lastAutoPlayAttemptAt = now;
     _applyYoutubeMuteState();
-    unawaited(controller.playVideo());
+    try {
+      unawaited(controller.playVideo());
+    } catch (_) {}
   }
 
   void _applyYoutubeMuteState() {
-    final controller = _sharedYtController;
+    final controller = _activeYtSlot.controller;
     if (controller == null) return;
-    if (_isMuted) {
-      unawaited(controller.mute());
-    } else {
-      unawaited(controller.unMute());
-    }
+    try {
+      if (_isMuted) {
+        unawaited(controller.mute());
+      } else {
+        unawaited(controller.unMute());
+      }
+    } catch (_) {}
+  }
+
+  void _pauseSlot(_YtPlayerSlot slot) {
+    try {
+      unawaited(slot.controller?.pauseVideo());
+    } catch (_) {}
   }
 
   void _pauseSharedYoutube() {
-    unawaited(_sharedYtController?.pauseVideo());
+    for (final slot in _ytSlots) {
+      _pauseSlot(slot);
+    }
   }
 
   void _resumeSharedYoutubeIfNeeded() {
@@ -398,20 +633,121 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
     final activeClip = items[_currentIndex];
     if (_isYoutubeClip(activeClip) && !_ytFailed) {
       _applyYoutubeMuteState();
-      unawaited(_sharedYtController?.playVideo());
+      try {
+        unawaited(_activeYtSlot.controller?.playVideo());
+      } catch (_) {}
     }
   }
 
   void _disposeSharedYoutube() {
-    _sharedYtSub?.cancel();
-    _sharedYtSub = null;
-    _sharedYtController?.close();
-    _sharedYtController = null;
-    _loadedYtVideoId = null;
-    _ytIsPlaying = false;
-    _ytFailed = false;
-    _ytAutoPlayAttempts = 0;
-    _lastAutoPlayAttemptAt = null;
+    _ytRevealTimer?.cancel();
+    _ytRevealTimer = null;
+    for (final slot in _ytSlots) {
+      slot.dispose();
+    }
+    _activeYtSlotIndex = 0;
+    _ytOverlayRevealed = false;
+    _revealedYtVideoId = null;
+  }
+
+  /// Pré-initialise les clips MP4 (`UPLOADED_VIDEO`) pour `index` et `index + 1`
+  /// afin de démarrer instantanément sans latence au swipe.
+  void _syncMp4Preload(List<ClipModel> items, int currentIndex) {
+    if (!_isTabActive || _isScreenPaused || items.isEmpty) return;
+
+    final keepIds = <String>{};
+    final maxIdx = math.min(items.length - 1, currentIndex + 1);
+    for (var i = currentIndex; i <= maxIdx; i++) {
+      if (i < 0) continue;
+      final clip = items[i];
+      if (_isYoutubeClip(clip)) continue;
+      keepIds.add(clip.id);
+      _ensureMp4Preloaded(clip, autoPlay: i == currentIndex);
+    }
+
+    // Libère les contrôleurs hors fenêtre [N, N+1]
+    final toRemove = _mp4Controllers.keys
+        .where((id) => !keepIds.contains(id))
+        .toList(growable: false);
+    for (final id in toRemove) {
+      final controller = _mp4Controllers.remove(id);
+      _mp4ReadyIds.remove(id);
+      _mp4FailedIds.remove(id);
+      try {
+        unawaited(controller?.dispose());
+      } catch (_) {}
+    }
+
+    // Met en pause le MP4 préchargé N+1 et lance/met à jour le MP4 actif N
+    for (final entry in _mp4Controllers.entries) {
+      final id = entry.key;
+      final controller = entry.value;
+      if (!_mp4ReadyIds.contains(id)) continue;
+      final isCurrent = currentIndex >= 0 &&
+          currentIndex < items.length &&
+          items[currentIndex].id == id;
+      if (isCurrent && !_isPausedByUser && !_isLongPressPaused) {
+        unawaited(controller.setVolume(_isMuted ? 0.0 : 1.0));
+        unawaited(controller.play());
+      } else {
+        unawaited(controller.pause());
+      }
+    }
+  }
+
+  void _ensureMp4Preloaded(ClipModel clip, {required bool autoPlay}) {
+    if (_mp4Controllers.containsKey(clip.id) ||
+        _mp4FailedIds.contains(clip.id)) {
+      return;
+    }
+    final rawUrl = clip.videoUrl;
+    final uri = rawUrl != null ? Uri.tryParse(rawUrl) : null;
+    if (uri == null) {
+      _mp4FailedIds.add(clip.id);
+      return;
+    }
+    try {
+      final controller = VideoPlayerController.networkUrl(uri);
+      _mp4Controllers[clip.id] = controller;
+      controller.initialize().then((_) async {
+        if (!mounted || _mp4Controllers[clip.id] != controller) return;
+        await controller.setLooping(true);
+        await controller.setVolume(_isMuted ? 0.0 : 1.0);
+        if (!mounted || _mp4Controllers[clip.id] != controller) return;
+        _mp4ReadyIds.add(clip.id);
+        final items = ref.read(clipsFeedProvider).items;
+        final isStillCurrent = items.isNotEmpty &&
+            _currentIndex >= 0 &&
+            _currentIndex < items.length &&
+            items[_currentIndex].id == clip.id;
+        if (autoPlay &&
+            isStillCurrent &&
+            _isTabActive &&
+            !_isScreenPaused &&
+            !_isPausedByUser &&
+            !_isLongPressPaused) {
+          await controller.play();
+        }
+        if (mounted) setState(() {});
+      }).catchError((_) {
+        if (!mounted || _mp4Controllers[clip.id] != controller) return;
+        _mp4FailedIds.add(clip.id);
+        setState(() {});
+      });
+    } catch (_) {
+      _mp4FailedIds.add(clip.id);
+    }
+  }
+
+  void _disposeAllMp4Controllers() {
+    for (final controller in _mp4Controllers.values) {
+      try {
+        unawaited(controller.dispose());
+      } catch (_) {}
+    }
+    _mp4Controllers.clear();
+    _mp4ReadyIds.clear();
+    _mp4FailedIds.clear();
   }
 
   void _togglePlayPause() {
@@ -462,30 +798,40 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
     final notifier = ref.read(clipsFeedProvider.notifier);
 
     // Ouverture instantanée : réutilise les clips déjà chargés sur l'accueil
+    // ou, à défaut, la dernière liste mise en cache localement (SharedPreferences).
     String? seededClipId;
     if (widget.podcastId == null && ref.read(clipsFeedProvider).items.isEmpty) {
+      int? seededIdx;
       final homePage = ref.read(homeClipsPageProvider).asData?.value;
       if (homePage != null && homePage.items.isNotEmpty) {
-        final seededIdx = notifier.seedFromHomePage(
+        seededIdx = notifier.seedFromHomePage(
           homePage,
           initialClipId: widget.initialClipId,
         );
-        final seededItems = ref.read(clipsFeedProvider).items;
-        if (seededItems.isNotEmpty) {
-          final clampedSeed = seededIdx.clamp(0, seededItems.length - 1);
-          seededClipId = seededItems[clampedSeed].id;
-          setState(() {
-            _currentIndex = clampedSeed;
-            _isPausedByUser = false;
-            _isLongPressPaused = false;
-            _pageController?.dispose();
-            _pageController = PageController(initialPage: clampedSeed);
-          });
-          _ensureSharedYoutubeForClip(seededItems[clampedSeed]);
-          _scheduleMarkViewed(seededItems[clampedSeed].id);
-          _precacheNextThumbnail(seededItems, clampedSeed);
-          unawaited(_maybeShowOnboardingTutorial());
+      } else {
+        final cacheIdx = await notifier.seedFromCache(
+          initialClipId: widget.initialClipId,
+        );
+        if (!mounted) return;
+        if (ref.read(clipsFeedProvider).items.isNotEmpty) {
+          seededIdx = cacheIdx;
         }
+      }
+
+      final seededItems = ref.read(clipsFeedProvider).items;
+      if (seededIdx != null && seededItems.isNotEmpty) {
+        final clampedSeed = seededIdx.clamp(0, seededItems.length - 1);
+        seededClipId = seededItems[clampedSeed].id;
+        setState(() {
+          _currentIndex = clampedSeed;
+          _isPausedByUser = false;
+          _isLongPressPaused = false;
+          _pageController?.dispose();
+          _pageController = PageController(initialPage: clampedSeed);
+        });
+        _syncMediaForIndex(seededItems, clampedSeed);
+        _scheduleMarkViewed(seededItems[clampedSeed].id);
+        unawaited(_maybeShowOnboardingTutorial());
       }
     }
 
@@ -499,6 +845,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
     final items = ref.read(clipsFeedProvider).items;
     if (items.isEmpty) {
       _disposeSharedYoutube();
+      _disposeAllMp4Controllers();
       setState(() {
         _currentIndex = 0;
         _pageController?.dispose();
@@ -510,7 +857,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
     final clampedIndex = startIdx.clamp(0, items.length - 1);
     final activeClip = items[clampedIndex];
 
-    // Si on était déjà sur le même clip issu du préchargement accueil,
+    // Si on était déjà sur le même clip issu du préchargement accueil/cache,
     // on évite de recréer le PageController ou de relancer la vidéo.
     final sameActiveClip = seededClipId != null &&
         activeClip.id == seededClipId &&
@@ -525,12 +872,15 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
         _pageController?.dispose();
         _pageController = PageController(initialPage: clampedIndex);
       });
-      _ensureSharedYoutubeForClip(activeClip);
+      _syncMediaForIndex(items, clampedIndex);
+    } else {
+      _preloadNextYoutubeClip(items, clampedIndex);
+      _syncMp4Preload(items, clampedIndex);
+      _precacheUpcomingThumbnails(items, clampedIndex);
     }
 
     _scheduleMarkViewed(activeClip.id);
     _maybePreloadMore(clampedIndex, items.length);
-    _precacheNextThumbnail(items, clampedIndex);
     unawaited(_maybeShowOnboardingTutorial());
   }
 
@@ -558,10 +908,9 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
     });
 
     if (items.isNotEmpty) {
-      _ensureSharedYoutubeForClip(items[clampedIndex]);
+      _syncMediaForIndex(items, clampedIndex);
       _scheduleMarkViewed(items[clampedIndex].id);
       _maybePreloadMore(clampedIndex, items.length);
-      _precacheNextThumbnail(items, clampedIndex);
       unawaited(_maybeShowOnboardingTutorial());
     }
   }
@@ -578,14 +927,13 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
       _isLongPressPaused = false;
     });
     BkoHaptics.select();
-    _ensureSharedYoutubeForClip(items[index]);
+    _syncMediaForIndex(items, index);
     _scheduleMarkViewed(items[index].id);
     _maybePreloadMore(index, items.length);
-    _precacheNextThumbnail(items, index);
   }
 
   void _maybePreloadMore(int currentIndex, int totalLoaded) {
-    if (totalLoaded - currentIndex <= 3) {
+    if (totalLoaded - currentIndex <= _preloadMoreThreshold) {
       unawaited(
         ref.read(clipsFeedProvider.notifier).loadMore(
               podcastId: widget.podcastId,
@@ -845,7 +1193,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
             ? feedState.items[_currentIndex]
             : null;
     final showSharedYoutubeLayer = isTabActive &&
-        _sharedYtController != null &&
+        _hasAnyYtController &&
         activeClip != null &&
         _isYoutubeClip(activeClip) &&
         !_ytFailed;
@@ -857,23 +1205,36 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
         body: Stack(
           fit: StackFit.expand,
           children: [
-            // Couche unique du lecteur YouTube partagé (zéro WebView sur les slides inactifs)
-            if (isTabActive && _sharedYtController != null)
+            // Double-buffer YouTube (slot actif + slot standby pré-chargé via cueVideoById)
+            if (isTabActive && _hasAnyYtController)
               Positioned.fill(
+                key: const ValueKey('shared_clips_youtube_player'),
                 child: Offstage(
                   offstage: !showSharedYoutubeLayer,
                   child: IgnorePointer(
-                    child: Center(
-                      child: AspectRatio(
-                        aspectRatio: 9 / 16,
-                        child: YoutubePlayer(
-                          key: const ValueKey('shared_clips_youtube_player'),
-                          controller: _sharedYtController!,
-                          aspectRatio: 9 / 16,
-                          backgroundColor: BkoTheme.mediaBackground,
-                          enableFullScreenOnVerticalDrag: false,
-                        ),
-                      ),
+                    child: IndexedStack(
+                      index: _activeYtSlotIndex,
+                      children: [
+                        for (var slotIdx = 0; slotIdx < 2; slotIdx++)
+                          _ytSlots[slotIdx].controller != null
+                              ? Center(
+                                  child: AspectRatio(
+                                    aspectRatio: 9 / 16,
+                                    child: YoutubePlayer(
+                                      key: ValueKey(
+                                        'shared_clips_youtube_player_$slotIdx',
+                                      ),
+                                      controller:
+                                          _ytSlots[slotIdx].controller!,
+                                      aspectRatio: 9 / 16,
+                                      backgroundColor:
+                                          BkoTheme.mediaBackground,
+                                      enableFullScreenOnVerticalDrag: false,
+                                    ),
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                      ],
                     ),
                   ),
                 ),
@@ -905,11 +1266,19 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
                 onNotification: (notification) {
                   if (notification is ScrollStartNotification) {
                     if (!_isScrolling) {
-                      setState(() => _isScrolling = true);
+                      _ytRevealTimer?.cancel();
+                      setState(() {
+                        _isScrolling = true;
+                        _ytOverlayRevealed = false;
+                      });
                     }
                   } else if (notification is ScrollEndNotification) {
                     if (_isScrolling) {
                       setState(() => _isScrolling = false);
+                      if (_activeYtSlot.isPlaying &&
+                          _activeYtSlot.videoId != null) {
+                        _scheduleYoutubeOverlayReveal(_activeYtSlot.videoId!);
+                      }
                     }
                   }
                   return false;
@@ -940,12 +1309,22 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
                       isActive: isActive,
                       isYoutube: isYt,
                       isYoutubePlaying: isActive && isYt && _ytIsPlaying,
+                      isYoutubeRevealed: isActive &&
+                          isYt &&
+                          _ytOverlayRevealed &&
+                          !_isScrolling,
                       isYoutubeFailed: isActive && isYt && _ytFailed,
+                      preloadedVideoController:
+                          !isYt ? _mp4Controllers[clip.id] : null,
+                      isPreloadedVideoReady:
+                          !isYt && _mp4ReadyIds.contains(clip.id),
+                      isPreloadedVideoFailed:
+                          !isYt && _mp4FailedIds.contains(clip.id),
                       isVideoPaused: isVideoPaused,
                       showCenterPlayIcon: showCenterPlayIcon,
                       isMuted: _isMuted,
                       isFollowingPodcast: isFollowingPodcast,
-                      bottomInset: widget.isShellTab ? 96 : 18,
+                      bottomInset: widget.isShellTab ? 10 : 14,
                       onTogglePlayPause: _togglePlayPause,
                       onLongPressStart: _handleLongPressStart,
                       onLongPressEnd: _handleLongPressEnd,
@@ -1084,7 +1463,11 @@ class _ClipSlideItem extends StatefulWidget {
   final bool isActive;
   final bool isYoutube;
   final bool isYoutubePlaying;
+  final bool isYoutubeRevealed;
   final bool isYoutubeFailed;
+  final VideoPlayerController? preloadedVideoController;
+  final bool isPreloadedVideoReady;
+  final bool isPreloadedVideoFailed;
   final bool isVideoPaused;
   final bool showCenterPlayIcon;
   final bool isMuted;
@@ -1107,12 +1490,16 @@ class _ClipSlideItem extends StatefulWidget {
     required this.isActive,
     required this.isYoutube,
     required this.isYoutubePlaying,
+    required this.isYoutubeRevealed,
     required this.isYoutubeFailed,
+    this.preloadedVideoController,
+    this.isPreloadedVideoReady = false,
+    this.isPreloadedVideoFailed = false,
     required this.isVideoPaused,
     required this.showCenterPlayIcon,
     required this.isMuted,
     required this.isFollowingPodcast,
-    this.bottomInset = 18,
+    this.bottomInset = 14,
     required this.onTogglePlayPause,
     required this.onLongPressStart,
     required this.onLongPressEnd,
@@ -1143,10 +1530,6 @@ class _HeartBurstData {
 
 class _ClipSlideItemState extends State<_ClipSlideItem>
     with WidgetsBindingObserver {
-  VideoPlayerController? _videoController;
-  bool _videoInitialized = false;
-  bool _videoFailed = false;
-
   final List<_HeartBurstData> _heartBursts = <_HeartBurstData>[];
   Offset _lastDoubleTapPosition = Offset.zero;
   int _nextBurstId = 0;
@@ -1156,111 +1539,52 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (!widget.isYoutube && widget.isActive) {
-      _initUploadedVideo();
-    }
   }
 
   @override
   void didUpdateWidget(covariant _ClipSlideItem oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.clip.id != widget.clip.id) {
-      _disposeUploadedVideo();
-      if (!widget.isYoutube && widget.isActive) {
-        _initUploadedVideo();
-      }
-      return;
-    }
-
     if (widget.isYoutube) return;
 
-    if (oldWidget.isActive != widget.isActive) {
-      if (widget.isActive) {
-        if (_videoController == null && !_videoFailed) {
-          _initUploadedVideo();
-        } else if (!widget.isVideoPaused) {
-          _playUploadedVideo();
-        }
+    final controller = widget.preloadedVideoController;
+    if (controller == null || !widget.isPreloadedVideoReady) return;
+
+    if (oldWidget.isActive != widget.isActive ||
+        oldWidget.isVideoPaused != widget.isVideoPaused ||
+        oldWidget.isPreloadedVideoReady != widget.isPreloadedVideoReady) {
+      if (widget.isActive && !widget.isVideoPaused) {
+        unawaited(controller.setVolume(widget.isMuted ? 0.0 : 1.0));
+        unawaited(controller.play());
       } else {
-        _pauseUploadedVideo();
+        unawaited(controller.pause());
       }
     }
 
-    if (oldWidget.isVideoPaused != widget.isVideoPaused && widget.isActive) {
-      if (widget.isVideoPaused) {
-        _pauseUploadedVideo();
-      } else {
-        _playUploadedVideo();
-      }
-    }
-
-    if (oldWidget.isMuted != widget.isMuted && _videoInitialized) {
-      unawaited(_videoController?.setVolume(widget.isMuted ? 0.0 : 1.0));
+    if (oldWidget.isMuted != widget.isMuted) {
+      unawaited(controller.setVolume(widget.isMuted ? 0.0 : 1.0));
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (widget.isYoutube) return;
+    final controller = widget.preloadedVideoController;
+    if (controller == null || !widget.isPreloadedVideoReady) return;
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
-      _pauseUploadedVideo();
+      unawaited(controller.pause());
     } else if (state == AppLifecycleState.resumed &&
         widget.isActive &&
         !widget.isVideoPaused) {
-      _playUploadedVideo();
+      unawaited(controller.setVolume(widget.isMuted ? 0.0 : 1.0));
+      unawaited(controller.play());
     }
-  }
-
-  void _initUploadedVideo() {
-    _videoFailed = false;
-    final rawUrl = widget.clip.videoUrl;
-    final uri = rawUrl != null ? Uri.tryParse(rawUrl) : null;
-    if (uri == null) {
-      _videoFailed = true;
-      return;
-    }
-    final controller = VideoPlayerController.networkUrl(uri);
-    _videoController = controller;
-    controller.initialize().then((_) async {
-      if (!mounted || _videoController != controller) return;
-      await controller.setLooping(true);
-      await controller.setVolume(widget.isMuted ? 0.0 : 1.0);
-      if (!mounted || _videoController != controller) return;
-      setState(() => _videoInitialized = true);
-      if (widget.isActive && !widget.isVideoPaused) {
-        await controller.play();
-      }
-    }).catchError((_) {
-      if (!mounted || _videoController != controller) return;
-      setState(() => _videoFailed = true);
-    });
-  }
-
-  void _playUploadedVideo() {
-    if (_videoInitialized) {
-      unawaited(_videoController?.setVolume(widget.isMuted ? 0.0 : 1.0));
-      unawaited(_videoController?.play());
-    }
-  }
-
-  void _pauseUploadedVideo() {
-    if (_videoInitialized) {
-      unawaited(_videoController?.pause());
-    }
-  }
-
-  void _disposeUploadedVideo() {
-    _videoController?.dispose();
-    _videoController = null;
-    _videoInitialized = false;
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _disposeUploadedVideo();
     super.dispose();
   }
 
@@ -1331,12 +1655,16 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
           youtubeVideoId: widget.clip.resolvedYoutubeVideoId,
         );
       }
-      // Tant que PlayerState.playing n'est pas actif (ou sur les slides inactifs),
-      // on affiche la miniature pour éviter tout écran noir ou double WebView.
-      final hideThumbnail = widget.isActive && widget.isYoutubePlaying;
+      // Garde la miniature affichée pendant le chargement ET durant le délai
+      // anti-flash (~650 ms après PlayerState.playing) pour masquer le `||` natif YouTube.
+      // Fade-out doux sur 220 ms, mais réapparition instantanée dès le début du swipe.
+      final hideThumbnail = widget.isActive && widget.isYoutubeRevealed;
       return AnimatedOpacity(
         opacity: hideThumbnail ? 0.0 : 1.0,
-        duration: const Duration(milliseconds: 200),
+        duration: hideThumbnail
+            ? const Duration(milliseconds: 220)
+            : Duration.zero,
+        curve: Curves.easeOut,
         child: _buildThumbnailCover(
           showSpinner: widget.isActive && !widget.isYoutubePlaying,
         ),
@@ -1347,15 +1675,16 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
       return _buildThumbnailCover(showSpinner: false);
     }
 
-    if (_videoFailed) {
+    if (widget.isPreloadedVideoFailed) {
       return _ClipMediaFallback(thumbUrl: thumbUrl);
     }
 
-    if (!_videoInitialized || _videoController == null) {
+    final controller = widget.preloadedVideoController;
+    if (!widget.isPreloadedVideoReady || controller == null) {
       return _buildThumbnailCover(showSpinner: true);
     }
 
-    final size = _videoController!.value.size;
+    final size = controller.value.size;
     final hasDimensions = size.width > 0 && size.height > 0;
     return ColoredBox(
       color: BkoTheme.mediaBackground,
@@ -1366,13 +1695,13 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
               child: SizedBox(
                 width: size.width,
                 height: size.height,
-                child: VideoPlayer(_videoController!),
+                child: VideoPlayer(controller),
               ),
             )
           : Center(
               child: AspectRatio(
                 aspectRatio: 9 / 16,
-                child: VideoPlayer(_videoController!),
+                child: VideoPlayer(controller),
               ),
             ),
     );
@@ -1430,19 +1759,19 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
             ),
           ),
 
-        // Voile haut et bas pour garantir la lisibilité de l'overlay
+        // Voile haut discret et dégradé bas court (~30 % du bas) pour laisser respirer la vidéo
         const IgnorePointer(
           child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                stops: [0.0, 0.18, 0.58, 1.0],
+                stops: [0.0, 0.14, 0.70, 1.0],
                 colors: [
-                  Color(0x99000000),
+                  Color(0x66000000),
                   Color(0x00000000),
-                  Color(0x14000000),
-                  Color(0xE60B0B0B),
+                  Color(0x00000000),
+                  Color(0xD90A0A0A),
                 ],
               ),
             ),
@@ -1476,142 +1805,161 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
             ),
           ),
 
-        // Overlay bas + colonne droite
+        // Overlay minimaliste tout en bas + colonne droite alignée au même niveau
         SafeArea(
           top: false,
           child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 14, widget.bottomInset),
+            padding: EdgeInsets.fromLTRB(14, 0, 12, widget.bottomInset),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                // Colonne gauche : émission, titre, description, bouton CTA jaune
+                // Colonne gauche : ligne 1 (avatar 22px + émission + pill compact), ligne 2 (titre max 2 lignes)
                 Expanded(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (podcast != null) ...[
-                        BkoBounceable(
-                          onTap: widget.onTapPodcast,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: BkoTheme.darkBgSurfaceElevated,
-                                  border: Border.all(
-                                    color: BkoTheme.goldAccent,
-                                    width: 1.5,
-                                  ),
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: podcast.cover != null &&
-                                        podcast.cover!.isNotEmpty
-                                    ? CachedNetworkImage(
-                                        imageUrl: podcast.cover!,
-                                        fit: BoxFit.cover,
-                                        errorWidget: (_, __, ___) => const Icon(
-                                          IconsaxPlusLinear.microphone_2,
-                                          size: 16,
-                                          color: BkoTheme.goldAccent,
+                      if (podcast != null || ctaLabel != null) ...[
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (podcast != null)
+                              BkoBounceable(
+                                onTap: widget.onTapPodcast,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 22,
+                                      height: 22,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: BkoTheme.darkBgSurfaceElevated,
+                                        border: Border.all(
+                                          color: BkoTheme.goldAccent
+                                              .withValues(alpha: 0.85),
+                                          width: 1,
                                         ),
-                                      )
-                                    : const Icon(
-                                        IconsaxPlusLinear.microphone_2,
-                                        size: 16,
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: podcast.cover != null &&
+                                              podcast.cover!.isNotEmpty
+                                          ? CachedNetworkImage(
+                                              imageUrl: podcast.cover!,
+                                              fit: BoxFit.cover,
+                                              errorWidget: (_, __, ___) =>
+                                                  const Icon(
+                                                IconsaxPlusLinear.microphone_2,
+                                                size: 11,
+                                                color: BkoTheme.goldAccent,
+                                              ),
+                                            )
+                                          : const Icon(
+                                              IconsaxPlusLinear.microphone_2,
+                                              size: 11,
+                                              color: BkoTheme.goldAccent,
+                                            ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    ConstrainedBox(
+                                      constraints:
+                                          const BoxConstraints(maxWidth: 150),
+                                      child: Text(
+                                        podcast.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: BkoTheme.fontPoppins(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: BkoTheme.onMedia,
+                                        ).copyWith(
+                                          shadows: const [
+                                            Shadow(
+                                              color: Color(0xB3000000),
+                                              blurRadius: 6,
+                                              offset: Offset(0, 1),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            if (ctaLabel != null)
+                              BkoBounceable(
+                                key: const Key('clips_primary_cta'),
+                                onTap: widget.onPrimaryCta,
+                                child: Container(
+                                  height: 30,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: BkoTheme.mediaScrim
+                                        .withValues(alpha: 0.56),
+                                    borderRadius: BorderRadius.circular(99),
+                                    border: Border.all(
+                                      color: BkoTheme.goldAccent
+                                          .withValues(alpha: 0.72),
+                                      width: 1,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        hasEpisode
+                                            ? IconsaxPlusBold.headphone
+                                            : IconsaxPlusBold.microphone_2,
+                                        size: 13,
                                         color: BkoTheme.goldAccent,
                                       ),
-                              ),
-                              const SizedBox(width: 10),
-                              Flexible(
-                                child: Text(
-                                  podcast.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: BkoTheme.fontPoppins(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: BkoTheme.goldAccent,
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        ctaLabel,
+                                        style: BkoTheme.fontPoppins(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: BkoTheme.goldAccent,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
-                            ],
-                          ),
+                          ],
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 6),
                       ],
                       Text(
-                        clip.title,
-                        maxLines: 3,
+                        clip.cleanDisplayTitle,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: BkoTheme.fontPoppins(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w700,
-                          height: 1.25,
-                          color: BkoTheme.onMedia,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          height: 1.3,
+                          color: BkoTheme.onMedia.withValues(alpha: 0.94),
+                        ).copyWith(
+                          shadows: const [
+                            Shadow(
+                              color: Color(0xCC000000),
+                              blurRadius: 6,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
                         ),
                       ),
-                      if (clip.description != null &&
-                          clip.description!.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          clip.description!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: BkoTheme.fontLato(
-                            fontSize: 12.5,
-                            height: 1.3,
-                            color: BkoTheme.onMedia.withValues(alpha: 0.82),
-                          ),
-                        ),
-                      ],
-                      if (ctaLabel != null) ...[
-                        const SizedBox(height: 14),
-                        BkoBounceable(
-                          onTap: widget.onPrimaryCta,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 11,
-                            ),
-                            decoration: BoxDecoration(
-                              color: BkoTheme.goldAccent,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  hasEpisode
-                                      ? IconsaxPlusBold.headphone
-                                      : IconsaxPlusBold.microphone_2,
-                                  size: 16,
-                                  color: BkoTheme.onBrand,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  ctaLabel,
-                                  style: BkoTheme.fontPoppins(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: BkoTheme.onBrand,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),
 
-                const SizedBox(width: 14),
+                const SizedBox(width: 12),
 
-                // Colonne droite façon TikTok : Avatar + Suivre, J'aime, Commentaires, Partager
+                // Colonne droite sobre et descendue au même niveau bas
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1622,7 +1970,7 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
                         onTapAvatar: widget.onTapPodcast,
                         onTapFollow: widget.onFollowPodcast,
                       ),
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 16),
                     ],
                     _ClipActionButton(
                       key: const Key('clips_like_button'),
@@ -1636,7 +1984,7 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
                       semanticLabel: clip.liked ? 'Ne plus aimer' : 'J’aime',
                       onTap: widget.onLike,
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 14),
                     _ClipActionButton(
                       key: const Key('clips_comments_button'),
                       icon: IconsaxPlusLinear.message_text,
@@ -1645,7 +1993,7 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
                       semanticLabel: 'Commentaires',
                       onTap: widget.onOpenComments,
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 14),
                     _ClipActionButton(
                       icon: IconsaxPlusLinear.send_2,
                       iconColor: BkoTheme.onMedia,
@@ -1653,7 +2001,6 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
                       semanticLabel: 'Partager ce clip',
                       onTap: widget.onShare,
                     ),
-                    const SizedBox(height: 8),
                   ],
                 ),
               ],
@@ -1692,27 +2039,35 @@ class _ClipActionButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 48,
-              height: 48,
+              width: 42,
+              height: 42,
               decoration: BoxDecoration(
-                color: BkoTheme.mediaScrim.withValues(alpha: 0.55),
+                color: BkoTheme.mediaScrim.withValues(alpha: 0.45),
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: BkoTheme.onMedia.withValues(alpha: 0.18),
+                  color: BkoTheme.onMedia.withValues(alpha: 0.16),
                   width: 1,
                 ),
               ),
               child: Center(
-                child: Icon(icon, size: 22, color: iconColor),
+                child: Icon(icon, size: 20, color: iconColor),
               ),
             ),
-            const SizedBox(height: 5),
+            const SizedBox(height: 4),
             Text(
               label,
               style: BkoTheme.fontLato(
-                fontSize: 11.5,
+                fontSize: 11,
                 fontWeight: FontWeight.w700,
                 color: BkoTheme.onMedia,
+              ).copyWith(
+                shadows: const [
+                  Shadow(
+                    color: Color(0xB3000000),
+                    blurRadius: 4,
+                    offset: Offset(0, 1),
+                  ),
+                ],
               ),
             ),
           ],
@@ -1989,8 +2344,8 @@ class _PodcastFollowAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 52,
-      height: 58,
+      width: 46,
+      height: 52,
       child: Stack(
         alignment: Alignment.topCenter,
         clipBehavior: Clip.none,
@@ -2001,14 +2356,14 @@ class _PodcastFollowAvatar extends StatelessWidget {
             child: BkoBounceable(
               onTap: onTapAvatar,
               child: Container(
-                width: 48,
-                height: 48,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: BkoTheme.darkBgSurfaceElevated,
                   border: Border.all(
-                    color: BkoTheme.onMedia,
-                    width: 1.6,
+                    color: BkoTheme.onMedia.withValues(alpha: 0.9),
+                    width: 1.4,
                   ),
                 ),
                 clipBehavior: Clip.antiAlias,
@@ -2018,13 +2373,13 @@ class _PodcastFollowAvatar extends StatelessWidget {
                         fit: BoxFit.cover,
                         errorWidget: (_, __, ___) => const Icon(
                           IconsaxPlusLinear.microphone_2,
-                          size: 20,
+                          size: 18,
                           color: BkoTheme.goldAccent,
                         ),
                       )
                     : const Icon(
                         IconsaxPlusLinear.microphone_2,
-                        size: 20,
+                        size: 18,
                         color: BkoTheme.goldAccent,
                       ),
               ),
@@ -2043,8 +2398,8 @@ class _PodcastFollowAvatar extends StatelessWidget {
                   onTap: onTapFollow,
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
-                    width: 22,
-                    height: 22,
+                    width: 20,
+                    height: 20,
                     decoration: BoxDecoration(
                       color: isFollowing
                           ? BkoTheme.darkBgSurfaceElevated
@@ -2054,7 +2409,7 @@ class _PodcastFollowAvatar extends StatelessWidget {
                         color: isFollowing
                             ? BkoTheme.goldAccent
                             : BkoTheme.mediaBackground,
-                        width: 1.5,
+                        width: 1.4,
                       ),
                     ),
                     child: Center(
@@ -2062,7 +2417,7 @@ class _PodcastFollowAvatar extends StatelessWidget {
                         isFollowing
                             ? IconsaxPlusBold.tick_circle
                             : IconsaxPlusLinear.add,
-                        size: isFollowing ? 14 : 15,
+                        size: isFollowing ? 13 : 14,
                         color: isFollowing
                             ? BkoTheme.goldAccent
                             : BkoTheme.onBrand,

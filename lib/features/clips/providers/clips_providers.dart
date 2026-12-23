@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/auth_controller.dart';
 import '../models/clip_model.dart';
@@ -21,7 +23,13 @@ final homeClipsPageProvider = FutureProvider<ClipsPage>((ref) async {
     token: token,
   );
   if (unseenPage.items.isNotEmpty) {
-    return unseenPage;
+    return ClipsPage(
+      items: ClipsService.interleaveByPodcast(unseenPage.items),
+      nextCursor: unseenPage.nextCursor,
+      total: unseenPage.total,
+      totalAvailable: unseenPage.totalAvailable,
+      unseenTotal: unseenPage.unseenTotal,
+    );
   }
 
   // Fallback sur tous les clips si tout a déjà été vu
@@ -32,7 +40,7 @@ final homeClipsPageProvider = FutureProvider<ClipsPage>((ref) async {
       token: token,
     );
     return ClipsPage(
-      items: allPage.items,
+      items: ClipsService.interleaveByPodcast(allPage.items),
       nextCursor: allPage.nextCursor,
       total: allPage.total,
       totalAvailable: allPage.totalAvailable > 0
@@ -130,7 +138,7 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
   int seedFromHomePage(ClipsPage page, {String? initialClipId}) {
     if (state.items.isNotEmpty || page.items.isEmpty) return 0;
 
-    final list = List<ClipModel>.from(page.items);
+    final list = ClipsService.interleaveByPodcast(page.items);
     final cleanStartId = initialClipId?.trim();
     var initialIndex = 0;
     if (cleanStartId != null && cleanStartId.isNotEmpty) {
@@ -146,6 +154,44 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
       total: page.total,
       totalAvailable: page.totalAvailable,
       unseenTotal: page.unseenTotal,
+      isLoading: false,
+      isLoadingMore: false,
+      hasLoadedOnce: false,
+    );
+    return initialIndex;
+  }
+
+  /// Pré-remplit immédiatement l'état depuis le cache local JSON (SharedPreferences)
+  /// pour un affichage instantané même si la connexion est lente ou instable.
+  Future<int> seedFromCache({String? initialClipId}) async {
+    if (state.items.isNotEmpty) return 0;
+    final cached = await _service.getCachedClipsPage();
+    if (!mounted || cached == null || cached.items.isEmpty) return 0;
+
+    final seenIds = (await _service.getLocalSeenIds()).toSet();
+    if (!mounted) return 0;
+
+    final cleanStartId = initialClipId?.trim();
+    final filtered = cached.items
+        .where((c) => !seenIds.contains(c.id) || c.id == cleanStartId)
+        .toList(growable: false);
+    final sourceList = filtered.isNotEmpty ? filtered : cached.items;
+    final list = ClipsService.interleaveByPodcast(sourceList);
+
+    var initialIndex = 0;
+    if (cleanStartId != null && cleanStartId.isNotEmpty) {
+      final idx = list.indexWhere((c) => c.id == cleanStartId);
+      if (idx >= 0) {
+        initialIndex = idx;
+      }
+    }
+
+    state = ClipsFeedState(
+      items: list,
+      nextCursor: cached.nextCursor,
+      total: cached.total,
+      totalAvailable: cached.totalAvailable,
+      unseenTotal: cached.unseenTotal,
       isLoading: false,
       isLoadingMore: false,
       hasLoadedOnce: false,
@@ -182,7 +228,10 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
       bypassCache: true,
     );
 
-    final list = List<ClipModel>.from(page.items);
+    final rawList = podcastId == null
+        ? ClipsService.interleaveByPodcast(page.items)
+        : List<ClipModel>.from(page.items);
+    final list = List<ClipModel>.from(rawList);
     int initialIndex = 0;
 
     if (cleanStartId != null && cleanStartId.isNotEmpty) {
@@ -202,6 +251,31 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
     }
 
     if (!mounted) return initialIndex;
+
+    // Si le réseau a échoué (réponse vide sans totalAvailable) mais qu'on avait déjà
+    // des clips préchargés (cache local ou accueil), on les conserve pour rester fluide hors-ligne.
+    if (list.isEmpty && page.totalAvailable == 0 && state.items.isNotEmpty) {
+      state = state.copyWith(
+        isLoading: false,
+        hasLoadedOnce: true,
+      );
+      return 0;
+    }
+
+    if (podcastId == null && list.isNotEmpty) {
+      unawaited(
+        _service.saveCachedClipsPage(
+          ClipsPage(
+            items: list,
+            nextCursor: page.nextCursor,
+            total: page.total,
+            totalAvailable: page.totalAvailable,
+            unseenTotal: page.unseenTotal,
+          ),
+        ),
+      );
+    }
+
     state = ClipsFeedState(
       items: list,
       nextCursor: page.nextCursor,
@@ -230,11 +304,32 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
 
     if (!mounted) return;
     final existingIds = state.items.map((c) => c.id).toSet();
-    final appended =
+    final deduplicated =
         page.items.where((c) => existingIds.add(c.id)).toList(growable: false);
+    final appended = podcastId == null
+        ? ClipsService.interleaveByPodcast(deduplicated)
+        : deduplicated;
+
+    final merged = [...state.items, ...appended];
+    if (podcastId == null && appended.isNotEmpty) {
+      unawaited(
+        _service.saveCachedClipsPage(
+          ClipsPage(
+            items: merged,
+            nextCursor: page.nextCursor,
+            total: page.total > 0 ? page.total : state.total,
+            totalAvailable: page.totalAvailable > 0
+                ? page.totalAvailable
+                : state.totalAvailable,
+            unseenTotal:
+                page.unseenTotal > 0 ? page.unseenTotal : state.unseenTotal,
+          ),
+        ),
+      );
+    }
 
     state = state.copyWith(
-      items: [...state.items, ...appended],
+      items: merged,
       nextCursor: page.nextCursor,
       clearNextCursor: page.nextCursor == null || page.nextCursor!.isEmpty,
       total: page.total > 0 ? page.total : state.total,

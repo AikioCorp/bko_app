@@ -1,3 +1,6 @@
+import 'dart:collection';
+import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/network/bko_api.dart';
@@ -27,7 +30,9 @@ typedef ClipsDeleteFn = Future<dynamic> Function(
 class ClipsService {
   static const String seenStorageKey = 'bko_seen_clip_ids';
   static const String onboardingSeenStorageKey = 'bko_clips_onboarding_seen_v1';
+  static const String cachedFeedStorageKey = 'bko_clips_cached_feed_v1';
   static const int maxSeenClipIds = 500;
+  static const int maxCachedClips = 30;
   static const int _maxQueryExcludeIds = 150;
 
   final ClipsGetFn _get;
@@ -374,6 +379,87 @@ class ClipsService {
     }
   }
 
+  /// Alterne les clips par émission (round-robin) lorsque plusieurs émissions
+  /// sont présentes dans le lot, afin d'éviter une longue série d'une seule émission.
+  static List<ClipModel> interleaveByPodcast(List<ClipModel> items) {
+    if (items.length <= 2) return List<ClipModel>.from(items);
+
+    final buckets = <String, Queue<ClipModel>>{};
+    for (final clip in items) {
+      final podId = clip.podcast?.id.trim() ?? '';
+      final podName = clip.podcast?.name.trim() ?? '';
+      final key = podId.isNotEmpty
+          ? 'id:$podId'
+          : (podName.isNotEmpty ? 'name:$podName' : 'clip:${clip.id}');
+      buckets.putIfAbsent(key, Queue<ClipModel>.new).add(clip);
+    }
+
+    if (buckets.length <= 1) {
+      return List<ClipModel>.from(items);
+    }
+
+    final result = <ClipModel>[];
+    final activeQueues = buckets.values.toList();
+    while (activeQueues.isNotEmpty) {
+      for (var i = 0; i < activeQueues.length;) {
+        final queue = activeQueues[i];
+        result.add(queue.removeFirst());
+        if (queue.isEmpty) {
+          activeQueues.removeAt(i);
+        } else {
+          i++;
+        }
+      }
+    }
+    return result;
+  }
+
+  /// Sauvegarde localement les derniers clips chargés pour affichage instantané
+  /// au lancement, même sur réseau lent ou instable.
+  Future<void> saveCachedClipsPage(ClipsPage page) async {
+    if (page.items.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cappedItems = page.items.length > maxCachedClips
+          ? page.items.sublist(0, maxCachedClips)
+          : page.items;
+      final cachedPage = ClipsPage(
+        items: cappedItems,
+        nextCursor: page.nextCursor,
+        total: page.total,
+        totalAvailable: page.totalAvailable,
+        unseenTotal: page.unseenTotal,
+      );
+      await prefs.setString(
+        cachedFeedStorageKey,
+        jsonEncode(cachedPage.toJson()),
+      );
+    } catch (_) {}
+  }
+
+  /// Lit la dernière liste de clips sauvegardée localement.
+  Future<ClipsPage?> getCachedClipsPage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(cachedFeedStorageKey);
+      if (raw == null || raw.trim().isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final page = ClipsPage.fromJson(Map<String, dynamic>.from(decoded));
+      return page.items.isEmpty ? null : page;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Vide le cache local des clips.
+  Future<void> clearCachedClipsPage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(cachedFeedStorageKey);
+    } catch (_) {}
+  }
+
   /// Efface la liste locale des clips vus.
   Future<void> clearLocalSeen() async {
     try {
@@ -385,6 +471,7 @@ class ClipsService {
   /// Vide les clips vus côté serveur (si authentifié) + localement.
   Future<int> clearSeenClips({String? token}) async {
     await clearLocalSeen();
+    await clearCachedClipsPage();
     if (token == null || token.trim().isEmpty) {
       return 0;
     }

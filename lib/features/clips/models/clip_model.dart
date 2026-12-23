@@ -45,6 +45,13 @@ class ClipPodcastRef {
       cover: BkoApi.sanitizeMediaUrl(json['cover'] ?? json['imageUrl']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'slug': slug,
+        'name': name,
+        'cover': cover,
+      };
 }
 
 class ClipEpisodeRef {
@@ -74,6 +81,15 @@ class ClipEpisodeRef {
       cover: BkoApi.sanitizeMediaUrl(json['cover'] ?? json['imageUrl']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'slug': slug,
+        'title': title,
+        'durationSeconds': durationSeconds,
+        'audioUrl': audioUrl,
+        'cover': cover,
+      };
 }
 
 class ClipModel {
@@ -185,6 +201,40 @@ class ClipModel {
 
   String get podcastName => podcast?.name ?? '';
 
+  /// Titre nettoyé des hashtags superflus (`#shorts`, `#reels`, etc.) pour un affichage épuré.
+  String get cleanDisplayTitle {
+    final cleaned = title
+        .replaceAll(
+          RegExp(
+            r'(\s*#(shorts?|reels?|fyp|viral|tiktok|podcast)\b)+',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .replaceAll(RegExp(r'\s{2,}'), ' ')
+        .trim();
+    return cleaned.isNotEmpty ? cleaned : title;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'description': description,
+        'sourceType': sourceType.toApiValue(),
+        'youtubeVideoId': youtubeVideoId,
+        'videoUrl': videoUrl,
+        'thumbnailUrl': thumbnailUrl,
+        'durationSeconds': durationSeconds,
+        'viewsCount': viewsCount,
+        'likesCount': likesCount,
+        'commentsCount': commentsCount,
+        'liked': liked,
+        'isFeatured': isFeatured,
+        'publishedAt': publishedAt?.toIso8601String(),
+        'podcast': podcast?.toJson(),
+        'episode': episode?.toJson(),
+      };
+
   ClipModel copyWith({
     int? viewsCount,
     int? likesCount,
@@ -231,6 +281,34 @@ class ClipsPage {
   static const ClipsPage empty = ClipsPage(items: []);
 
   bool get hasMore => nextCursor != null && nextCursor!.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+        'items': items.map((c) => c.toJson()).toList(growable: false),
+        'nextCursor': nextCursor,
+        'total': total,
+        'totalAvailable': totalAvailable,
+        'unseenTotal': unseenTotal,
+      };
+
+  factory ClipsPage.fromJson(Map<String, dynamic> json) {
+    final rawItems = json['items'];
+    final parsedItems = rawItems is List
+        ? rawItems
+            .whereType<Map>()
+            .map((m) => ClipModel.fromJson(Map<String, dynamic>.from(m)))
+            .where((c) => c.id.isNotEmpty)
+            .toList(growable: false)
+        : const <ClipModel>[];
+    final rawCursor = json['nextCursor']?.toString().trim();
+    final total = _parseIntOrNull(json['total']) ?? parsedItems.length;
+    return ClipsPage(
+      items: parsedItems,
+      nextCursor: rawCursor != null && rawCursor.isNotEmpty ? rawCursor : null,
+      total: total,
+      totalAvailable: _parseIntOrNull(json['totalAvailable']) ?? total,
+      unseenTotal: _parseIntOrNull(json['unseenTotal']) ?? total,
+    );
+  }
 }
 
 class ClipLikeResult {
