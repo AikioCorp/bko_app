@@ -14,6 +14,7 @@ import '../downloads/download_manager.dart';
 import '../home/widgets/bko_drawer.dart';
 import '../library/library_screen.dart';
 import '../player/full_audio_player_sheet.dart';
+import '../player/video_platform_bridge.dart';
 import 'bko_mini_player.dart';
 import 'shell_providers.dart';
 
@@ -46,6 +47,7 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  String? _videoBeforeBackground;
   DateTime? _lastHistorySync;
   DateTime? _lastDownloadSync;
   String? _lastTrackedEpisodeId;
@@ -75,8 +77,32 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      final active = ref.read(activeEpisodeProvider);
+      if (state == AppLifecycleState.inactive) {
+        _videoBeforeBackground = active.mode == 'VIDEO' && active.isPlaying && active.hasAudio
+            ? active.episodeId : null;
+      } else if (state == AppLifecycleState.paused) {
+        final id = _videoBeforeBackground;
+        _videoBeforeBackground = null;
+        if (id != null && active.episodeId == id && active.mode == 'VIDEO' && !ref.read(nativeVideoPipProvider)) {
+          unawaited(_continueAsAudio(id));
+        }
+      }
+    }
     if (state == AppLifecycleState.resumed) {
+      _videoBeforeBackground = null;
       _triggerDownloadsSync();
+    }
+  }
+
+  Future<void> _continueAsAudio(String id) async {
+    final player = ref.read(activeEpisodeProvider.notifier);
+    final wasPlaying = ref.read(activeEpisodeProvider).isPlaying;
+    if (!await player.setMode('AUDIO') || !mounted || wasPlaying) return;
+    final current = ref.read(activeEpisodeProvider);
+    if (current.episodeId == id && current.mode == 'AUDIO' && !current.isPlaying) {
+      await player.togglePlayPause();
     }
   }
 

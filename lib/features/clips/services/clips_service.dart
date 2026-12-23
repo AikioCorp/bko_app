@@ -83,8 +83,9 @@ class ClipsService {
         bypassCache: bypassCache || excludeSeen || queryExcludeIds.isNotEmpty,
       );
       return _parsePage(raw);
-    } catch (_) {
-      return ClipsPage.empty;
+    } catch (error) {
+      if (error is ApiException && error.statusCode == 404) return ClipsPage.empty;
+      return ClipsPage(items: const [], requestFailed: true, offline: error is ApiException && error.statusCode == null);
     }
   }
 

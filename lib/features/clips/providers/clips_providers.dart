@@ -61,6 +61,7 @@ final homeClipsProvider = FutureProvider<List<ClipModel>>((ref) async {
 });
 
 class ClipsFeedState {
+  final bool requestFailed, offline;
   final List<ClipModel> items;
   final String? nextCursor;
   final int total;
@@ -71,6 +72,7 @@ class ClipsFeedState {
   final bool hasLoadedOnce;
 
   const ClipsFeedState({
+    this.requestFailed = false, this.offline = false,
     this.items = const [],
     this.nextCursor,
     this.total = 0,
@@ -95,6 +97,7 @@ class ClipsFeedState {
   }
 
   ClipsFeedState copyWith({
+    bool? requestFailed, bool? offline,
     List<ClipModel>? items,
     String? nextCursor,
     bool clearNextCursor = false,
@@ -106,6 +109,7 @@ class ClipsFeedState {
     bool? hasLoadedOnce,
   }) {
     return ClipsFeedState(
+      requestFailed: requestFailed ?? this.requestFailed, offline: offline ?? this.offline,
       items: items ?? this.items,
       nextCursor: clearNextCursor ? null : (nextCursor ?? this.nextCursor),
       total: total ?? this.total,
@@ -149,6 +153,7 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
     }
 
     state = ClipsFeedState(
+      requestFailed: page.requestFailed, offline: page.offline,
       items: list,
       nextCursor: page.nextCursor,
       total: page.total,
@@ -254,8 +259,9 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
 
     // Si le réseau a échoué (réponse vide sans totalAvailable) mais qu'on avait déjà
     // des clips préchargés (cache local ou accueil), on les conserve pour rester fluide hors-ligne.
-    if (list.isEmpty && page.totalAvailable == 0 && state.items.isNotEmpty) {
+    if (page.requestFailed && list.isEmpty && podcastId == null && state.items.isNotEmpty) {
       state = state.copyWith(
+        requestFailed: true, offline: page.offline,
         isLoading: false,
         hasLoadedOnce: true,
       );
@@ -277,6 +283,7 @@ class ClipsFeedNotifier extends StateNotifier<ClipsFeedState> {
     }
 
     state = ClipsFeedState(
+      requestFailed: page.requestFailed, offline: page.offline,
       items: list,
       nextCursor: page.nextCursor,
       total: page.total,

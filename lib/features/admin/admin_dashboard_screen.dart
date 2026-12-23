@@ -12,6 +12,7 @@ import '../../core/widgets/app_back_button.dart';
 import '../../core/widgets/bko_bounceable.dart';
 import '../../core/widgets/bko_haptics.dart';
 import '../../core/widgets/bko_toast.dart';
+import '../../core/widgets/skeleton_loaders.dart';
 import '../auth/auth_controller.dart';
 import 'admin_users_screen.dart';
 
@@ -47,6 +48,11 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   bool _loadingCatalog = false;
   bool _catalogLoaded = false;
   String? _catalogError;
+  String _catalogSource = '';
+  int _catalogRequest = 0;
+  (String, String, String, String)? _loadedQuery;
+  bool _catalogOffline = false;
+  final _ignoredPairs = <String>{};
   String _catalogStatusFilter = '';
   List<Map<String, dynamic>> _podcasts = [];
   Set<String> _youtubePodcastIds = {};
@@ -219,6 +225,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     if (token == null || token.isEmpty) return;
     if (!hasAdminPermission(access, 'catalog.view')) return;
 
+    final request = ++_catalogRequest;
+    final query = (token, _catalogSearchCtrl.text.trim(), _catalogSource, _catalogStatusFilter);
     if (mounted) {
       setState(() {
         _loadingCatalog = true;
@@ -229,6 +237,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     try {
       final q = _catalogSearchCtrl.text.trim();
       final params = <String>['page=1', 'limit=30'];
+      if (_catalogSource.isNotEmpty) params.add('source=$_catalogSource');
       if (q.isNotEmpty) params.add('search=${Uri.encodeQueryComponent(q)}');
       if (_catalogStatusFilter.isNotEmpty) {
         params.add('status=${Uri.encodeQueryComponent(_catalogStatusFilter)}');
@@ -240,7 +249,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
             .catchError((_) => const <dynamic>[]),
       ]);
 
-      if (!mounted) return;
+      if (!mounted || request != _catalogRequest) return;
       final rawCatalog = results[0];
       final items = (rawCatalog is Map ? rawCatalog['items'] : rawCatalog)
               as List? ??
@@ -262,13 +271,16 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
         _youtubePodcastIds = ytIds;
+        _loadedQuery = query;
+        _catalogOffline = false;
         _catalogLoaded = true;
         _loadingCatalog = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || request != _catalogRequest) return;
       setState(() {
-        _catalogError = e.toString();
+        _catalogOffline = e is ApiException && e.statusCode == null && _loadedQuery == query;
+        _catalogError = _catalogOffline ? null : 'Impossible de charger les émissions.';
         _loadingCatalog = false;
       });
     }
@@ -704,8 +716,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     required String confirmLabel,
     required bool required,
     bool destructive = false,
+    String? initialValue,
   }) async {
-    final ctrl = TextEditingController();
+    final ctrl = TextEditingController(text: initialValue);
     String? errorText;
     final result = await showDialog<String>(
       context: context,
@@ -1400,7 +1413,19 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     final textPri = BkoTheme.getTextPrimary(context);
     final textSec = BkoTheme.getTextSecondary(context);
     final accent = BkoTheme.getAccent(context);
-    final canEdit = hasAdminPermission(access, 'catalog.edit');
+    final canEdit = !_catalogOffline && hasAdminPermission(access, 'catalog.edit');
+    final pairs = <(Map<String, dynamic>, Map<String, dynamic>, String)>[];
+    for (var i = 0; i < _podcasts.length; i++) {
+      final a = _podcasts[i];
+      final name = decodeHtmlEntities(a['name']).trim().toLowerCase();
+      if (name.isEmpty) continue;
+      for (final b in _podcasts.skip(i + 1)) {
+        if (name != decodeHtmlEntities(b['name']).trim().toLowerCase()) continue;
+        final ids = ['${a['id']}', '${b['id']}']..sort();
+        final key = ids.join('/');
+        if (!_ignoredPairs.contains(key)) pairs.add((a,b,key));
+      }
+    }
 
     const filters = [
       ('', 'Tous'),
@@ -1447,6 +1472,20 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
             ),
           ),
         ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(children: [
+            for (final source in const [('', 'Toutes les sources'), ('rss','RSS seul'), ('youtube','YouTube seul'), ('both','RSS + YouTube'), ('manual','Upload')])
+              Padding(padding: const EdgeInsets.only(right: 8), child: FilterChip(
+                label: Text(source.$2), selected: _catalogSource == source.$1,
+                onSelected: (_) {
+                  setState(() => _catalogSource = source.$1);
+                  _loadCatalog(access);
+                },
+              )),
+          ]),
+        ),
         SizedBox(
           height: 38,
           child: ListView.separated(
@@ -1468,10 +1507,15 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
             },
           ),
         ),
+        if (_catalogOffline && !_loadingCatalog) TextButton.icon(
+          onPressed: () => _loadCatalog(access), icon: const Icon(IconsaxPlusLinear.refresh),
+          label: const Text('Hors ligne · Actualiser')),
         const SizedBox(height: 8),
         Expanded(
           child: _loadingCatalog
-              ? Center(child: CircularProgressIndicator(color: accent))
+              ? ListView.builder(itemCount: 4, itemBuilder: (_, __) => const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  child: BkoSkeletonBox(height: 112)))
               : _catalogError != null
                   ? Center(
                       child: Padding(
@@ -1502,20 +1546,50 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                               16,
                               MediaQuery.of(context).padding.bottom + 36,
                             ),
-                            itemCount: _podcasts.length,
+                            itemCount: _podcasts.length + (pairs.isEmpty ? 0 : 1),
                             separatorBuilder: (_, __) =>
                                 const SizedBox(height: 10),
-                            itemBuilder: (ctx, i) => _buildPodcastCard(
-                              ctx,
-                              access,
-                              _podcasts[i],
-                              canEdit: canEdit,
-                            ),
+                            itemBuilder: (ctx, i) {
+                              if (i == 0 && pairs.isNotEmpty) {
+                                return ExpansionTile(title: const Text('Fusions suggérées'),
+                                  subtitle: Text('${pairs.length} doublon(s) possible(s) sur cette page'),
+                                  children: [for (final pair in pairs) ListTile(
+                                    title: Text('${pair.$1['slug']} · ${pair.$2['slug']}'),
+                                    subtitle: const Text('Noms identiques à 100 %'),
+                                    trailing: TextButton(onPressed: () => setState(() => _ignoredPairs.add(pair.$3)), child: const Text('Ignorer')),
+                                  )]);
+                              }
+                              return _buildPodcastCard(ctx, access, _podcasts[i - (pairs.isEmpty ? 0 : 1)], canEdit: canEdit);
+                            },
                           ),
                         ),
         ),
       ],
     );
+  }
+
+  Widget _syncState(BuildContext context, String source, Map info) {
+    final status = info['status'] ?? info['syncStatus'];
+    final last = DateTime.tryParse('${info['lastSuccessfulSyncAt'] ?? info['lastSyncAt'] ?? ''}');
+    final age = last == null ? null : DateTime.now().difference(last);
+    final ago = age == null ? '' : age.inDays > 0 ? 'il y a ${age.inDays} j' : age.inHours > 0 ? 'il y a ${age.inHours} h' : age.inMinutes > 0 ? 'il y a ${age.inMinutes} min' : 'à l’instant';
+    final label = switch (status) {
+      'ERROR' => 'Erreur',
+      'SYNCING' => 'Synchro…',
+      _ when info['syncEnabled'] == false || status == 'PAUSED' => 'En pause',
+      _ => last == null ? 'En attente' : 'À jour · $ago',
+    };
+    final color = label.startsWith('À jour') ? BkoTheme.getSuccess(context) : status == 'ERROR' ? BkoTheme.getError(context) : status == 'SYNCING' ? BkoTheme.getAccent(context) : BkoTheme.getTextSecondary(context);
+    final caption = '$source · $label';
+    if (status == 'ERROR') {
+      return TextButton.icon(icon: Icon(IconsaxPlusLinear.warning_2, color: color), label: Text(caption), onPressed: () {
+        BkoToast.showError(context, title: caption, message: '${info['error'] ?? info['errorMessage'] ?? 'Réessayez la synchronisation.'}');
+      });
+    }
+    return Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [
+      Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+      const SizedBox(width: 8), Flexible(child: Text(caption)),
+    ]));
   }
 
   Widget _buildPodcastCard(
@@ -1540,9 +1614,13 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
             ? (podcast['_count']['episodes'] as num?)?.toInt()
             : null) ??
         0;
-    final hasRss = podcast['rssFeed'] is Map;
-    final hasYoutube = _youtubePodcastIds.contains(id);
+    final hasRss = podcast['hasRss'] == true || podcast['rssFeed'] is Map;
+    final hasYoutube = podcast['hasYoutube'] == true || podcast['youtubeChannel'] is Map || _youtubePodcastIds.contains(id);
 
+    final sync = podcast['sync'] is Map ? podcast['sync'] as Map : const {};
+    final rss = sync['rss'] ?? podcast['rssFeed'];
+    final youtube = sync['youtube'] ?? podcast['youtubeChannel'];
+    final clips = podcast['clipsCount'] ?? podcast['_count']?['clips'];
     final isPublished = status == 'PUBLISHED';
     final isArchived = status == 'ARCHIVED';
     final statusBusy = _busyKeys.contains('podcast-status:$id');
@@ -1573,8 +1651,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: SizedBox(
-                    width: 52,
-                    height: 52,
+                    width: 48,
+                    height: 48,
                     child: cover.isNotEmpty
                         ? CachedNetworkImage(
                             imageUrl: cover,
@@ -1613,6 +1691,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                           color: textPri,
                         ),
                       ),
+                      if (slug.isNotEmpty) Text(slug, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: textSec)),
                       const SizedBox(height: 4),
                       Wrap(
                         spacing: 6,
@@ -1631,16 +1710,44 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                               color: textSec,
                             ),
                           ),
+                          if (clips is num) Text('$clips clip${clips == 1 ? '' : 's'}', style: TextStyle(color: textSec)),
+                          if (!hasRss && !hasYoutube) _statusBadge(context, 'Upload', accent, icon: IconsaxPlusLinear.document_upload),
                           if (hasRss)
-                            _statusBadge(context, 'RSS', accent),
+                            _statusBadge(context, 'RSS', accent, icon: IconsaxPlusLinear.radio),
                           if (hasYoutube)
-                            _statusBadge(context, 'YouTube', accent),
+                            _statusBadge(context, 'YouTube', accent, icon: IconsaxPlusLinear.video_play),
                         ],
                       ),
                     ],
                   ),
                 ),
-                if (slug.isNotEmpty)
+                if (canEdit)
+                  PopupMenuButton<String>(
+                    tooltip: 'Actions pour $name',
+                    icon: const Icon(IconsaxPlusLinear.more),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: 'edit', child: Text('Modifier')),
+                      if (youtube is Map && youtube['syncEnabled'] is bool)
+                        PopupMenuItem(value: 'pause', child: Text(youtube['syncEnabled'] == true ? 'Pause YouTube' : 'Reprendre YouTube')),
+                    ],
+                    onSelected: (action) async {
+                      final token = ref.read(authProvider).token;
+                      if (action == 'edit') {
+                        final value = await _promptNoteDialog(title: 'Modifier le nom', hint: 'Nom de l’émission', confirmLabel: 'Enregistrer', required: true, initialValue: name);
+                        if (!mounted || value == null || value == name) return;
+                        await _runBusyAction('edit:$id', () async {
+                          await BkoApi.patch('/admin/podcasts/$id', {'name': value}, token: token);
+                          if (mounted) await _loadCatalog(access);
+                        });
+                      } else if (action == 'pause' && youtube is Map) {
+                        await _runBusyAction('pause:$id', () async {
+                          await BkoApi.patch('/admin/podcasts/$id/youtube/settings', {'syncEnabled': youtube['syncEnabled'] != true}, token: token);
+                          if (mounted) await _loadCatalog(access);
+                        });
+                      }
+                    },
+                  )
+                else if (slug.isNotEmpty)
                   Icon(
                     IconsaxPlusLinear.arrow_right_3,
                     size: 16,
@@ -1649,6 +1756,10 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
               ],
             ),
           ),
+          if (rss is Map && (rss['status'] ?? rss['syncStatus']) != null)
+            _syncState(context, 'RSS', rss),
+          if (youtube is Map && (youtube['status'] ?? youtube['syncStatus']) != null)
+            _syncState(context, 'YouTube', youtube),
           if (canEdit) ...[
             const SizedBox(height: 12),
             Divider(height: 1, color: border),
@@ -1692,7 +1803,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                     key: Key('admin_podcast_rss_$id'),
                     icon: IconsaxPlusLinear.refresh,
                     label: 'Synchro RSS',
-                    busy: rssBusy,
+                    busy: rssBusy || (rss is Map && (rss['status'] ?? rss['syncStatus']) == 'SYNCING'),
                     accentColor: accent,
                     onTap: () => _syncPodcastRss(podcast),
                   ),
@@ -1702,7 +1813,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                     key: Key('admin_podcast_yt_$id'),
                     icon: IconsaxPlusLinear.video_play,
                     label: 'Synchro YT',
-                    busy: ytBusy,
+                    busy: ytBusy || (youtube is Map && (youtube['status'] ?? youtube['syncStatus']) == 'SYNCING'),
                     accentColor: accent,
                     onTap: () => _syncPodcastYoutube(podcast),
                   ),
@@ -2931,7 +3042,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     );
   }
 
-  Widget _statusBadge(BuildContext context, String label, Color color) {
+  Widget _statusBadge(BuildContext context, String label, Color color, {IconData? icon}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
@@ -2939,7 +3050,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: color.withValues(alpha: 0.28)),
       ),
-      child: Text(
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[Icon(icon, color: color, size: 12), const SizedBox(width: 4)],
+        Text(
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
@@ -2948,7 +3061,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           fontWeight: FontWeight.w700,
           color: color,
         ),
-      ),
+      ),]),
     );
   }
 
@@ -2971,6 +3084,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
             },
       child: Container(
         key: key,
+        constraints: const BoxConstraints(minHeight: 44),
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
         decoration: BoxDecoration(
           color: surfaceElevated,

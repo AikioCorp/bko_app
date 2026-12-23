@@ -24,6 +24,7 @@ import '../../shell/shell_providers.dart';
 import '../models/clip_model.dart';
 import '../providers/clips_providers.dart';
 import '../widgets/clip_comments_sheet.dart';
+import '../../../core/widgets/skeleton_loaders.dart';
 
 /// Écran plein écran vertical des Clips (format Reels / Shorts).
 /// - Pause automatiquement l'audio podcast en cours à l'ouverture.
@@ -559,6 +560,27 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
       return;
     }
 
+    // Cause du « || » parasite : l'iframe YouTube dessine sa propre icône
+    // pause/play dès que l'état n'est plus `playing` (mise en mémoire tampon,
+    // pause automatique, boucle, cue...). Hors pause volontaire, on recouvre
+    // aussitôt la vidéo par la miniature (+ petit loader) jusqu'à la reprise.
+    final voluntaryPause = _isPausedByUser || _isLongPressPaused;
+    if (!voluntaryPause &&
+        (value.playerState == PlayerState.buffering ||
+            value.playerState == PlayerState.paused ||
+            value.playerState == PlayerState.ended ||
+            value.playerState == PlayerState.cued ||
+            value.playerState == PlayerState.unStarted)) {
+      _ytRevealTimer?.cancel();
+      _ytRevealTimer = null;
+      if (slot.isPlaying || _ytOverlayRevealed) {
+        setState(() {
+          slot.isPlaying = false;
+          _ytOverlayRevealed = false;
+        });
+      }
+    }
+
     if (value.playerState == PlayerState.ended) {
       if (_isTabActive &&
           !_isScreenPaused &&
@@ -686,7 +708,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
       final isCurrent = currentIndex >= 0 &&
           currentIndex < items.length &&
           items[currentIndex].id == id;
-      if (isCurrent && !_isPausedByUser && !_isLongPressPaused) {
+      if (isCurrent && _isTabActive && !_isScreenPaused && !_isPausedByUser && !_isLongPressPaused) {
         unawaited(controller.setVolume(_isMuted ? 0.0 : 1.0));
         unawaited(controller.play());
       } else {
@@ -838,7 +860,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
     final startIdx = await notifier.loadInitial(
       initialClipId: widget.initialClipId,
       podcastId: widget.podcastId,
-      excludeSeen: true,
+      excludeSeen: widget.podcastId == null,
     );
     if (!mounted) return;
 
@@ -1145,6 +1167,10 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
   Future<void> _navigateToRoute(String route) async {
     setState(() => _isScreenPaused = true);
     _pauseSharedYoutube();
+    for (final controller in _mp4Controllers.values) {
+      if (controller.value.isInitialized) await controller.pause();
+    }
+    if (!mounted) return;
     await context.push(route);
     if (mounted) {
       await _pauseActivePodcastAudio();
@@ -1163,15 +1189,10 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
     final podcast = clip.podcast;
 
     if (episode != null && episode.slug.isNotEmpty) {
-      if (podcast != null && podcast.slug.isNotEmpty) {
-        await _navigateToRoute(
-          '/podcasts/${Uri.encodeComponent(podcast.slug)}/episodes/${Uri.encodeComponent(episode.slug)}',
-        );
-      } else {
-        await _navigateToRoute(
-          '/episodes/${Uri.encodeComponent(episode.slug)}',
-        );
-      }
+      final segments = [if (podcast != null && podcast.slug.isNotEmpty) ...['podcasts', podcast.slug], 'episodes', episode.slug];
+      await _navigateToRoute(Uri(pathSegments: ['', ...segments], queryParameters: {
+        'play': '1', if (clip.episodeStartSeconds != null) 't': '${clip.episodeStartSeconds}',
+      }).toString());
       return;
     }
 
@@ -1241,12 +1262,15 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
               ),
 
             if (feedState.isLoading && feedState.items.isEmpty)
-              const Center(
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: BkoTheme.goldAccent,
-                ),
-              )
+              const ExcludeSemantics(child: Padding(padding: EdgeInsets.all(16),
+                child: Column(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [BkoSkeletonBox(width: 150, height: 18), SizedBox(height: 8), BkoSkeletonBox(height: 48)])))
+            else if (feedState.requestFailed && feedState.items.isEmpty)
+              Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(IconsaxPlusLinear.warning_2, color: BkoTheme.onMedia),
+                const Text('Impossible de charger les clips.', style: TextStyle(color: BkoTheme.onMedia)),
+                TextButton(onPressed: _loadInitialClips, child: const Text('Réessayer')),
+              ]))
             else if (feedState.allSeen)
               _AllSeenClipsView(
                 onReplay: _handleReplayClips,
@@ -1325,6 +1349,18 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
                       isMuted: _isMuted,
                       isFollowingPodcast: isFollowingPodcast,
                       bottomInset: widget.isShellTab ? 10 : 14,
+                      onRetry: () {
+                        if (isYt) {
+                          _disposeSharedYoutube();
+                        } else {
+                          final failed = _mp4Controllers.remove(clip.id);
+                          if (failed != null) unawaited(failed.dispose());
+                          _mp4FailedIds.remove(clip.id);
+                          _mp4ReadyIds.remove(clip.id);
+                        }
+                        _syncMediaForIndex(feedState.items, _currentIndex);
+                        setState(() {});
+                      },
                       onTogglePlayPause: _togglePlayPause,
                       onLongPressStart: _handleLongPressStart,
                       onLongPressEnd: _handleLongPressEnd,
@@ -1444,6 +1480,10 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen>
               ),
             ),
 
+            if (feedState.requestFailed && feedState.items.isNotEmpty)
+              Positioned(top: MediaQuery.paddingOf(context).top + 56, left: 12, child: ActionChip(
+                label: Text(feedState.offline ? 'Hors ligne · Clips en cache' : 'Actualisation impossible'),
+                onPressed: _loadInitialClips)),
             // Tuto animé de première visite (affiché une seule fois)
             if (_showOnboardingTutorial && feedState.items.isNotEmpty)
               Positioned.fill(
@@ -1473,6 +1513,7 @@ class _ClipSlideItem extends StatefulWidget {
   final bool isMuted;
   final bool isFollowingPodcast;
   final double bottomInset;
+  final VoidCallback onRetry;
   final VoidCallback onTogglePlayPause;
   final VoidCallback onLongPressStart;
   final VoidCallback onLongPressEnd;
@@ -1500,6 +1541,7 @@ class _ClipSlideItem extends StatefulWidget {
     required this.isMuted,
     required this.isFollowingPodcast,
     this.bottomInset = 14,
+    required this.onRetry,
     required this.onTogglePlayPause,
     required this.onLongPressStart,
     required this.onLongPressEnd,
@@ -1651,6 +1693,7 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
     if (widget.isYoutube) {
       if (widget.isYoutubeFailed) {
         return _ClipMediaFallback(
+          onRetry: widget.onRetry,
           thumbUrl: thumbUrl,
           youtubeVideoId: widget.clip.resolvedYoutubeVideoId,
         );
@@ -1676,7 +1719,7 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
     }
 
     if (widget.isPreloadedVideoFailed) {
-      return _ClipMediaFallback(thumbUrl: thumbUrl);
+      return _ClipMediaFallback(thumbUrl: thumbUrl, onRetry: widget.onRetry);
     }
 
     final controller = widget.preloadedVideoController;
@@ -1736,13 +1779,16 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
             final pos = _lastDoubleTapPosition == Offset.zero
                 ? fallbackPos
                 : _lastDoubleTapPosition;
-            _spawnHeartBurst(pos);
+            if (!MediaQuery.disableAnimationsOf(context)) _spawnHeartBurst(pos);
             widget.onDoubleTapLike();
           },
           onLongPressStart: (_) => widget.onLongPressStart(),
           onLongPressEnd: (_) => widget.onLongPressEnd(),
           onLongPressCancel: widget.onLongPressEnd,
-          child: _buildVideoSurface(),
+          child: HeroMode(enabled: widget.isActive && !MediaQuery.disableAnimationsOf(context),
+            child: Hero(tag: 'podcast-clip-${clip.id}',
+              flightShuttleBuilder: (_, __, ___, ____, _____) => _buildThumbnailCover(showSpinner: false),
+              child: _buildVideoSurface())),
         ),
 
         // Cœurs animés du double-tap aux coordonnées exactes du tap
@@ -1819,7 +1865,7 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (podcast != null || ctaLabel != null) ...[
+                      if (!hasEpisode && (podcast != null || ctaLabel != null)) ...[
                         Wrap(
                           spacing: 8,
                           runSpacing: 6,
@@ -1898,14 +1944,8 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
                                     horizontal: 10,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: BkoTheme.mediaScrim
-                                        .withValues(alpha: 0.56),
+                                    color: BkoTheme.goldAccent,
                                     borderRadius: BorderRadius.circular(99),
-                                    border: Border.all(
-                                      color: BkoTheme.goldAccent
-                                          .withValues(alpha: 0.72),
-                                      width: 1,
-                                    ),
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
@@ -1915,15 +1955,15 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
                                             ? IconsaxPlusBold.headphone
                                             : IconsaxPlusBold.microphone_2,
                                         size: 13,
-                                        color: BkoTheme.goldAccent,
+                                        color: BkoTheme.onBrand,
                                       ),
                                       const SizedBox(width: 5),
                                       Text(
                                         ctaLabel,
                                         style: BkoTheme.fontPoppins(
                                           fontSize: 11.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: BkoTheme.goldAccent,
+                                          fontWeight: FontWeight.w700,
+                                          color: BkoTheme.onBrand,
                                         ),
                                       ),
                                     ],
@@ -1933,6 +1973,35 @@ class _ClipSlideItemState extends State<_ClipSlideItem>
                           ],
                         ),
                         const SizedBox(height: 6),
+                      ],
+                      if (hasEpisode) ...[
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(color: BkoTheme.getBgSurface(context),
+                            border: Border.all(color: BkoTheme.getBorderSubtle(context)), borderRadius: BorderRadius.circular(14)),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            Row(children: [
+                              ClipRRect(borderRadius: BorderRadius.circular(8), child: SizedBox(width: 48, height: 48,
+                                child: (clip.episode!.cover ?? podcast?.cover ?? '').isEmpty
+                                  ? const Icon(IconsaxPlusLinear.headphone) : CachedNetworkImage(
+                                    imageUrl: (clip.episode!.cover ?? podcast?.cover)!, fit: BoxFit.cover,
+                                    errorWidget: (_, __, ___) => const Icon(IconsaxPlusLinear.headphone)))),
+                              const SizedBox(width: 8), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(clip.episode!.title, key: const Key('clips_episode_title'), maxLines: 2, overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontWeight: FontWeight.w700, color: BkoTheme.getTextPrimary(context))),
+                                Text([if (podcast != null) podcast.name, if ((clip.episode!.durationSeconds ?? 0) > 0)
+                                  '${(clip.episode!.durationSeconds! / 60).ceil()} min'].join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: BkoTheme.getTextSecondary(context))),
+                              ])),
+                            ]),
+                            const SizedBox(height: 8),
+                            FilledButton(key: const Key('clips_primary_cta'), onPressed: widget.onPrimaryCta,
+                              style: FilledButton.styleFrom(minimumSize: const Size(0, 48), padding: const EdgeInsets.symmetric(horizontal: 8),
+                                backgroundColor: BkoTheme.getPrimaryButtonBg(context), foregroundColor: BkoTheme.getPrimaryButtonText(context)),
+                              child: const Text('Écouter l’épisode complet', textAlign: TextAlign.center)),
+                          ]),
+                        ),
+                        const SizedBox(height: 3),
                       ],
                       Text(
                         clip.cleanDisplayTitle,
@@ -2039,8 +2108,8 @@ class _ClipActionButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 42,
-              height: 42,
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
                 color: BkoTheme.mediaScrim.withValues(alpha: 0.45),
                 shape: BoxShape.circle,
@@ -2081,7 +2150,9 @@ class _ClipMediaFallback extends StatelessWidget {
   final String? thumbUrl;
   final String? youtubeVideoId;
 
+  final VoidCallback onRetry;
   const _ClipMediaFallback({
+    required this.onRetry,
     this.thumbUrl,
     this.youtubeVideoId,
   });
@@ -2113,7 +2184,7 @@ class _ClipMediaFallback extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                'Lecture indisponible dans l’app',
+                'Lecture impossible',
                 textAlign: TextAlign.center,
                 style: BkoTheme.fontPoppins(
                   fontSize: 15,
@@ -2121,6 +2192,7 @@ class _ClipMediaFallback extends StatelessWidget {
                   color: BkoTheme.onMedia,
                 ),
               ),
+              TextButton(onPressed: onRetry, child: const Text('Réessayer')),
               if (youtubeVideoId != null && youtubeVideoId!.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 BkoBounceable(

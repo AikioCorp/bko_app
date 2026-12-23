@@ -61,6 +61,8 @@ class ClipEpisodeRef {
   final int? durationSeconds;
   final String? audioUrl;
   final String? cover;
+  final bool? hasAudioFlag;
+  final bool? hasVideoFlag;
 
   const ClipEpisodeRef({
     required this.id,
@@ -69,7 +71,15 @@ class ClipEpisodeRef {
     this.durationSeconds,
     this.audioUrl,
     this.cover,
+    this.hasAudioFlag,
+    this.hasVideoFlag,
   });
+
+  /// Audio disponible (drapeau API sinon présence d'une URL audio).
+  bool get hasAudio => hasAudioFlag ?? (audioUrl != null && audioUrl!.isNotEmpty);
+
+  /// Vidéo disponible (drapeau API uniquement ; inconnu = faux).
+  bool get hasVideo => hasVideoFlag ?? false;
 
   factory ClipEpisodeRef.fromJson(Map<String, dynamic> json) {
     return ClipEpisodeRef(
@@ -79,6 +89,8 @@ class ClipEpisodeRef {
       durationSeconds: _parseIntOrNull(json['durationSeconds']),
       audioUrl: BkoApi.sanitizeMediaUrl(json['audioUrl']),
       cover: BkoApi.sanitizeMediaUrl(json['cover'] ?? json['imageUrl']),
+      hasAudioFlag: json['hasAudio'] is bool ? json['hasAudio'] as bool : null,
+      hasVideoFlag: json['hasVideo'] is bool ? json['hasVideo'] as bool : null,
     );
   }
 
@@ -88,6 +100,8 @@ class ClipEpisodeRef {
         'title': title,
         'durationSeconds': durationSeconds,
         'audioUrl': audioUrl,
+        'hasAudio': hasAudioFlag,
+        'hasVideo': hasVideoFlag,
         'cover': cover,
       };
 }
@@ -101,6 +115,7 @@ class ClipModel {
   final String? videoUrl;
   final String? thumbnailUrl;
   final int? durationSeconds;
+  final int? episodeStartSeconds;
   final int viewsCount;
   final int likesCount;
   final int commentsCount;
@@ -119,6 +134,7 @@ class ClipModel {
     this.videoUrl,
     this.thumbnailUrl,
     this.durationSeconds,
+    this.episodeStartSeconds,
     this.viewsCount = 0,
     this.likesCount = 0,
     this.commentsCount = 0,
@@ -147,6 +163,7 @@ class ClipModel {
       videoUrl: BkoApi.sanitizeMediaUrl(json['videoUrl']),
       thumbnailUrl: BkoApi.sanitizeMediaUrl(json['thumbnailUrl']),
       durationSeconds: _parseIntOrNull(json['durationSeconds']),
+      episodeStartSeconds: _parseIntOrNull(json['episodeStartSeconds']),
       viewsCount: _parseIntOrNull(json['viewsCount']) ?? 0,
       likesCount: _parseIntOrNull(json['likesCount']) ?? 0,
       commentsCount: _parseIntOrNull(json['commentsCount']) ?? 0,
@@ -201,6 +218,18 @@ class ClipModel {
 
   String get podcastName => podcast?.name ?? '';
 
+  /// Badge de format : « Audio », « Vidéo » ou « Audio + Vidéo ».
+  /// Un clip est toujours vidéo ; l'audio s'ajoute si l'épisode lié en a un.
+  String get formatBadge {
+    final ep = episode;
+    if (ep == null) return 'Vidéo';
+    final audio = ep.hasAudio;
+    final video = ep.hasVideo || ep.hasVideoFlag == null;
+    if (audio && video) return 'Audio + Vidéo';
+    if (audio) return 'Audio';
+    return 'Vidéo';
+  }
+
   /// Titre nettoyé des hashtags superflus (`#shorts`, `#reels`, etc.) pour un affichage épuré.
   String get cleanDisplayTitle {
     final cleaned = title
@@ -225,6 +254,7 @@ class ClipModel {
         'videoUrl': videoUrl,
         'thumbnailUrl': thumbnailUrl,
         'durationSeconds': durationSeconds,
+        'episodeStartSeconds': episodeStartSeconds,
         'viewsCount': viewsCount,
         'likesCount': likesCount,
         'commentsCount': commentsCount,
@@ -250,6 +280,7 @@ class ClipModel {
       videoUrl: videoUrl,
       thumbnailUrl: thumbnailUrl,
       durationSeconds: durationSeconds,
+      episodeStartSeconds: episodeStartSeconds,
       viewsCount: viewsCount ?? this.viewsCount,
       likesCount: likesCount ?? this.likesCount,
       commentsCount: commentsCount ?? this.commentsCount,
@@ -263,6 +294,8 @@ class ClipModel {
 }
 
 class ClipsPage {
+  final bool requestFailed;
+  final bool offline;
   final List<ClipModel> items;
   final String? nextCursor;
   final int total;
@@ -270,6 +303,8 @@ class ClipsPage {
   final int unseenTotal;
 
   const ClipsPage({
+    this.requestFailed = false,
+    this.offline = false,
     required this.items,
     this.nextCursor,
     this.total = 0,

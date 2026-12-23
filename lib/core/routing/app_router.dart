@@ -1,3 +1,6 @@
+import '../../features/auth/auth_controller.dart';
+import '../../features/clips/providers/clips_providers.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/settings/support_tickets_screen.dart';
 import 'package:flutter/material.dart';
 import '../../features/studio/studio_podcast_screen.dart';
@@ -183,11 +186,19 @@ final appRouter = GoRouter(
             child: EpisodeDetailsScreen(
               podcastSlug: slug,
               episodeSlug: episodeSlug,
+              playFromClip: state.uri.queryParameters['play'] == '1',
+              startSeconds: int.tryParse(state.uri.queryParameters['t'] ?? ''),
             ),
           ),
         );
       },
     ),
+    GoRoute(path: '/podcast-clips', parentNavigatorKey: rootNavigatorKey,
+      builder: (context, state) => ProviderScope(overrides: [
+        clipsFeedProvider.overrideWith((ref) => ClipsFeedNotifier(
+          service: ref.watch(clipsServiceProvider), tokenReader: () => ref.read(authProvider).token)),
+      ], child: ClipsFeedScreen(initialClipId: state.uri.queryParameters['start'],
+        podcastId: state.uri.queryParameters['podcastId'], isShellTab: false))),
     GoRoute(
       path: '/episodes/:episodeSlug',
       parentNavigatorKey: rootNavigatorKey,
@@ -200,6 +211,8 @@ final appRouter = GoRouter(
             child: EpisodeDetailsScreen(
               podcastSlug: '',
               episodeSlug: episodeSlug,
+              playFromClip: state.uri.queryParameters['play'] == '1',
+              startSeconds: int.tryParse(state.uri.queryParameters['t'] ?? ''),
             ),
           ),
         );

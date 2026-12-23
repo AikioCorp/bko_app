@@ -91,7 +91,7 @@ class ClipsHomeSection extends ConsumerWidget {
             separatorBuilder: (_, __) => const SizedBox(width: 12),
             itemBuilder: (context, index) {
               final clip = clips[index];
-              return _ClipHomeCard(
+              return ClipThumbCard(
                 clip: clip,
                 width: _cardWidth,
                 height: _cardHeight,
@@ -113,13 +113,18 @@ class ClipsHomeSection extends ConsumerWidget {
   }
 }
 
-class _ClipHomeCard extends StatelessWidget {
+class ClipThumbCard extends StatelessWidget {
   final ClipModel clip;
   final double width;
   final double height;
   final VoidCallback onTap;
+  final bool showFormatBadge;
+  final bool externalTitle;
 
-  const _ClipHomeCard({
+  const ClipThumbCard({
+    super.key,
+    this.showFormatBadge = false,
+    this.externalTitle = false,
     required this.clip,
     required this.width,
     required this.height,
@@ -182,6 +187,29 @@ class _ClipHomeCard extends StatelessWidget {
                 ),
               ),
 
+              if (showFormatBadge)
+                Positioned(
+                  top: 10,
+                  left: 8,
+                  child: Container(
+                    key: Key('clip_format_badge_${clip.id}'),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: BkoTheme.goldAccent,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      clip.formatBadge,
+                      style: BkoTheme.fontLato(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: BkoTheme.onBrand,
+                      ),
+                    ),
+                  ),
+                )
+              else
               // Icône lecture haut-gauche
               Positioned(
                 top: 10,
@@ -210,8 +238,10 @@ class _ClipHomeCard extends StatelessWidget {
               // Badge durée haut-droite
               if (durationLabel != null)
                 Positioned(
-                  top: 10,
-                  right: 10,
+                  top: externalTitle ? null : 10,
+                  bottom: externalTitle ? 10 : null,
+                  right: externalTitle ? null : 10,
+                  left: externalTitle ? 10 : null,
                   child: Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -231,6 +261,7 @@ class _ClipHomeCard extends StatelessWidget {
                 ),
 
               // Nom de l'émission (jaune Bamako Podcast) + titre max 2 lignes
+              if (!externalTitle)
               Positioned(
                 left: 10,
                 right: 10,

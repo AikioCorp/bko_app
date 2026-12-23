@@ -23,7 +23,7 @@ import '../auth/auth_modal.dart';
 import '../downloads/download_manager.dart';
 import '../library/library_screen.dart';
 import '../library/widgets/playlist_picker_sheet.dart';
-import '../player/widgets/bko_play_button.dart';
+import '../player/widgets/playback_mode_control.dart';
 import '../player/youtube_player_widget.dart';
 import '../shell/shell_providers.dart';
 import 'widgets/episode_actions_sheet.dart';
@@ -32,11 +32,15 @@ import 'widgets/episode_comments_sheet.dart';
 class EpisodeDetailsScreen extends ConsumerStatefulWidget {
   final String podcastSlug;
   final String episodeSlug;
+  final bool playFromClip;
+  final int? startSeconds;
 
   const EpisodeDetailsScreen({
     super.key,
     required this.podcastSlug,
     required this.episodeSlug,
+    this.playFromClip = false,
+    this.startSeconds,
   });
 
   @override
@@ -182,6 +186,20 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
         _commentsCount = commentsCount;
         _isLoading = false;
       });
+      if (widget.playFromClip && isCurrentRoute) {
+        final audio = BkoApi.extractAudioUrl(episode);
+        final video = BkoApi.extractVideoUrl(episode);
+        if (audio != null || video != null) {
+          await ref.read(activeEpisodeProvider.notifier).playEpisode(
+            title: '${episode['title'] ?? ''}', showName: '${podcast?['name'] ?? ''}',
+            duration: '', coverUrl: BkoApi.extractCoverUrl(episode, podcast: podcast) ?? '',
+            audioUrl: audio, videoUrl: video, initialMode: audio != null ? 'AUDIO' : 'VIDEO',
+            initialPosition: widget.startSeconds == null || widget.startSeconds! < 0 ? null : Duration(seconds: widget.startSeconds!),
+            episodeId: loadedEpisodeId, podcastId: '${podcast?['id'] ?? ''}',
+            podcastSlug: '${podcast?['slug'] ?? widget.podcastSlug}', episodeSlug: widget.episodeSlug,
+          );
+        }
+      }
     } catch (_) {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -212,6 +230,12 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
 
     if (mode == 'VIDEO' && episodeId.isNotEmpty) {
       _claimInlineVideoNow(episodeId);
+    }
+
+    final active = ref.read(activeEpisodeProvider);
+    if (active.hasActiveEpisode && active.episodeId == episodeId && active.mode != mode) {
+      await ref.read(activeEpisodeProvider.notifier).setMode(mode);
+      return;
     }
 
     await ref.read(activeEpisodeProvider.notifier).handlePlayOrPause(
@@ -507,6 +531,21 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
       );
     }
 
+    if (_episode == null) {
+      return Scaffold(
+        appBar: AppBar(leading: AppBackButton(fallbackLocation: '/podcasts/${widget.podcastSlug}')),
+        body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(IconsaxPlusLinear.warning_2, color: BkoTheme.getTextSecondary(context)),
+          const SizedBox(height: 12),
+          const Text('Impossible de charger cet épisode.'),
+          TextButton(onPressed: () {
+            setState(() => _isLoading = true);
+            _fetchEpisodeDetails();
+          }, child: const Text('Réessayer')),
+        ])),
+      );
+    }
+
     final title =
         decodeHtmlEntities(_episode?['title'], fallback: 'Détail Épisode');
     final description = decodeHtmlEntities(
@@ -530,19 +569,11 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
     final isDownloaded = downloadTask?.status == DownloadStatus.completed;
     final isDownloading = downloadTask?.status == DownloadStatus.downloading;
 
-    final sources = (_episode?['mediaSources'] as List<dynamic>?) ?? [];
-    String? videoUrl = _episode?['primaryVideoSource']?['embedUrl'] ??
-        _episode?['primaryVideoSource']?['externalUrl'];
-    if (videoUrl == null) {
-      for (var s in sources) {
-        if (s['type'] == 'VIDEO') {
-          videoUrl = s['embedUrl'] ?? s['externalUrl'];
-          break;
-        }
-      }
-    }
-    final bool hasVideo = videoUrl != null && videoUrl.isNotEmpty;
-    final bool hasAudio = BkoApi.extractAudioUrl(_episode ?? const {}) != null;
+    final videoUrl = BkoApi.extractVideoUrl(_episode ?? const {});
+    final hasVideo = videoUrl != null && videoUrl.isNotEmpty;
+    final hasAudio = isDownloaded || BkoApi.extractAudioUrl(_episode ?? const {}) != null;
+    final activeEpisode = ref.watch(activeEpisodeProvider);
+    final isActive = activeEpisode.hasActiveEpisode && activeEpisode.episodeId == episodeId;
 
     return Scaffold(
       backgroundColor: BkoTheme.getBgObsidian(context),
@@ -801,66 +832,13 @@ class _EpisodeDetailsScreenState extends ConsumerState<EpisodeDetailsScreen> {
 
             const SizedBox(height: 18),
 
-            // 5. Main Play Buttons (ÉCOUTER / REGARDER)
-            Row(
-              children: [
-                if (hasAudio)
-                  Expanded(
-                    child: BkoPlayButton.pill(
-                      episodeId: episodeId,
-                      title: title,
-                      showName: podcastName,
-                      duration: durationLabel,
-                      coverUrl: cover,
-                      audioUrl: downloadTask?.localPath ?? BkoApi.extractAudioUrl(_episode ?? const {}),
-                      videoUrl: videoUrl,
-                      hasAudio: hasAudio,
-                      hasVideo: hasVideo,
-                      initialMode: 'AUDIO',
-                      podcastId: '${_podcast?['id'] ?? ''}',
-                      podcastSlug: _podcast?['slug'] ?? widget.podcastSlug,
-                      episodeSlug: _episode?['slug'] ?? widget.episodeSlug,
-                    ),
-                  ),
-                if (hasAudio && hasVideo) const SizedBox(width: 12),
-                if (hasVideo)
-                  Expanded(
-                    child: Builder(
-                      builder: (context) {
-                        final active = ref.watch(activeEpisodeProvider);
-                        final isThisVideoPlaying = active.hasActiveEpisode &&
-                            active.episodeId == episodeId &&
-                            active.mode == 'VIDEO' &&
-                            active.isPlaying;
-                        return OutlinedButton.icon(
-                          onPressed: () => _startPlayback('VIDEO'),
-                          icon: Icon(
-                            isThisVideoPlaying
-                                ? IconsaxPlusBold.pause
-                                : IconsaxPlusBold.play,
-                            color: BkoTheme.getAccent(context),
-                            size: 18,
-                          ),
-                          label: Text(
-                            isThisVideoPlaying ? 'PAUSE' : 'REGARDER',
-                            style: BkoTheme.fontLato(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w900,
-                              color: textPri,
-                            ),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: BkoTheme.goldAccent),
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-              ],
+            PlaybackModeControl(
+              mode: isActive ? activeEpisode.mode : null,
+              hasAudio: hasAudio,
+              hasVideo: hasVideo,
+              playing: isActive && activeEpisode.isPlaying,
+              allowReselect: true,
+              onSelected: _startPlayback,
             ),
 
             const SizedBox(height: 14),

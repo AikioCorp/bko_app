@@ -451,6 +451,32 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
     });
   }
 
+  int _playRequest = 0;
+
+  Future<Duration> _remotePosition(String episodeId, Duration duration) async {
+    final auth = _ref?.read(authProvider);
+    if (episodeId.isEmpty || auth?.isAuthenticated != true) return Duration.zero;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('bko_pref_resume_position') == false) return Duration.zero;
+      final data = await BkoApi.get(
+        '/me/resume/${Uri.encodeComponent(episodeId)}',
+        token: auth!.token,
+        bypassCache: true,
+      ).timeout(const Duration(seconds: 2));
+      if (data is Map && data['completed'] != true) {
+        final seconds = data['positionSeconds'];
+        if (seconds is num && seconds.isFinite && seconds > 0 &&
+            (duration == Duration.zero || seconds < duration.inSeconds)) {
+          return Duration(seconds: seconds.floor());
+        }
+      }
+    } catch (_) {
+      // Offline playback can start immediately after the lookup times out.
+    }
+    return Duration.zero;
+  }
+
   Future<bool> playEpisode({
     required String title,
     required String showName,
@@ -472,6 +498,7 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
     String? sectionSlug,
     String? recommendationId,
   }) async {
+    final request = ++_playRequest;
     title = decodeHtmlEntities(title);
     showName = decodeHtmlEntities(showName);
     final audioSource = _validUri(audioUrl);
@@ -506,10 +533,9 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
 
     final totalDur = _parseDuration(duration);
     final epId = episodeId ?? '';
-    final startPos =
-        (initialPosition != null && initialPosition > Duration.zero)
-            ? initialPosition
-            : Duration.zero;
+    final position = initialPosition ?? await _remotePosition(epId, totalDur);
+    if (request != _playRequest || !mounted) return false;
+    final startPos = position.isNegative ? Duration.zero : position;
 
     // Initialiser une nouvelle session d'écoute pour la télémétrie
     _telemetrySessionId = BkoTelemetryService().generateSessionId();
@@ -689,6 +715,7 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
 
   /// Arrête immédiatement la lecture audio/vidéo et réinitialise l'état du lecteur.
   Future<void> stopAndClear() async {
+    _playRequest++;
     _heartbeatTimer?.cancel();
     _sleepTimer?.cancel();
     try {
@@ -1220,6 +1247,7 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
   }
 
   Future<void> stop() async {
+    _playRequest++;
     _heartbeatTimer?.cancel();
     _lastTickTime = null;
     if (_telemetrySessionId != null && state.episodeId.isNotEmpty) {
@@ -1323,6 +1351,7 @@ class ActiveEpisodeNotifier extends StateNotifier<ActiveEpisodeState> {
 
   @override
   void dispose() {
+    _playRequest++;
     _sleepTimer?.cancel();
     _heartbeatTimer?.cancel();
     for (final subscription in _subscriptions) {

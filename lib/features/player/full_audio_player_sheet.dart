@@ -18,6 +18,7 @@ import '../library/likes_provider.dart';
 import '../shell/shell_providers.dart';
 import 'queue_sheet.dart';
 import 'video_player_host.dart';
+import 'widgets/playback_mode_control.dart';
 
 class FullAudioPlayerSheet extends ConsumerStatefulWidget {
   const FullAudioPlayerSheet({super.key});
@@ -453,97 +454,13 @@ class _FullAudioPlayerSheetState extends ConsumerState<FullAudioPlayerSheet> {
               ),
               child: Column(
                 children: [
-                  // Audio / Video Switcher (if both available)
-                  if (active.hasAudio && active.hasVideo) ...[
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 16),
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: bgElevated,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: borderSub),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          GestureDetector(
-                            onTap: () => ref
-                                .read(activeEpisodeProvider.notifier)
-                                .setMode('AUDIO'),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: active.mode == 'AUDIO'
-                                    ? BkoTheme.goldAccent
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    IconsaxPlusLinear.headphone,
-                                    size: 14,
-                                    color: active.mode == 'AUDIO'
-                                        ? Colors.black
-                                        : textSec,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'ÉCOUTER',
-                                    style: BkoTheme.fontLato(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                      color: active.mode == 'AUDIO'
-                                          ? Colors.black
-                                          : textSec,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          GestureDetector(
-                            onTap: () => ref
-                                .read(activeEpisodeProvider.notifier)
-                                .setMode('VIDEO'),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: active.mode == 'VIDEO'
-                                    ? BkoTheme.goldAccent
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    IconsaxPlusLinear.video,
-                                    size: 14,
-                                    color: active.mode == 'VIDEO'
-                                        ? Colors.black
-                                        : textSec,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'REGARDER',
-                                    style: BkoTheme.fontLato(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                      color: active.mode == 'VIDEO'
-                                          ? Colors.black
-                                          : textSec,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  PlaybackModeControl(
+                    mode: active.mode,
+                    hasAudio: active.hasAudio,
+                    hasVideo: active.hasVideo,
+                    onSelected: ref.read(activeEpisodeProvider.notifier).setMode,
+                  ),
+                  const SizedBox(height: 16),
 
                   // Media Container (YouTube Video or Hosted Video or Artwork)
                   if (active.mode == 'VIDEO')

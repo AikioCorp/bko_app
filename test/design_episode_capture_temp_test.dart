@@ -1,0 +1,161 @@
+import 'dart:io';
+import 'dart:convert';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:bko_app/core/network/bko_api.dart';
+import 'package:bko_app/core/theme/bko_theme.dart';
+import 'package:bko_app/features/auth/auth_controller.dart';
+import 'package:bko_app/features/home/episode_details_screen.dart';
+import 'package:bko_app/features/player/video_player_host.dart';
+import 'package:bko_app/features/player/youtube_player_widget.dart';
+import 'package:bko_app/features/shell/shell_providers.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'video_playback_harmony_test.dart' show FakeBkoAudioHandler;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  GoogleFonts.config.allowRuntimeFetching = false;
+
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets(
+    'Un seul lecteur vidéo sur la fiche épisode, mini-lecteur PiP en quittant et bouton X en haut à droite',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 860);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final interceptor = InterceptorsWrapper(onRequest: (options, handler) {
+        if (options.path.contains('/episodes/ep-video-1')) {
+          handler.resolve(Response(requestOptions: options, data: {
+            'success': true,
+            'data': {
+              'id': 'ep-vid-1',
+              'slug': 'ep-video-1',
+              'title': 'Débat Vidéo du Soir',
+              'description': 'Épisode avec piste vidéo.',
+              'durationSeconds': 1800, 'audioUrl': 'https://example.test/episode.mp3',
+              'primaryVideoSource': {
+                'type': 'VIDEO',
+                'embedUrl': 'https://storage.example.test/video.mp4',
+              },
+              'mediaSources': [
+                {
+                  'type': 'VIDEO',
+                  'embedUrl': 'https://storage.example.test/video.mp4',
+                },
+              ],
+              'podcast': {
+                'id': 'pod-vid-1',
+                'slug': 'show-video',
+                'name': 'Show Vidéo',
+              },
+            },
+          }));
+        } else if (options.path.contains('/chapters')) {
+          handler.resolve(Response(requestOptions: options, data: {
+            'success': true,
+            'data': [],
+          }));
+        } else {
+          handler.resolve(Response(requestOptions: options, data: {
+            'success': true,
+            'data': [],
+          }));
+        }
+      });
+      BkoApi.dio.interceptors.add(interceptor);
+      addTearDown(() => BkoApi.dio.interceptors.remove(interceptor));
+
+      final audio = FakeBkoAudioHandler();
+      addTearDown(audio.dispose);
+
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, __) => const Scaffold(
+              body: Center(child: Text('Accueil Test')),
+            ),
+          ),
+          GoRoute(
+            path: '/podcasts/:slug/episodes/:episodeSlug',
+            builder: (context, state) => EpisodeDetailsScreen(
+              podcastSlug: state.pathParameters['slug'] ?? '',
+              episodeSlug: state.pathParameters['episodeSlug'] ?? '',
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      final container = ProviderContainer(overrides: [
+        audioHandlerProvider.overrideWithValue(audio),
+        authProvider.overrideWith(
+          (ref) => AuthNotifier.withInitialState(const AuthState()),
+        ),
+      ]);
+      addTearDown(container.dispose);
+
+        const captureKey = ValueKey('catalog-capture');
+        final font = FontLoader('Roboto')..addFont(rootBundle.load('assets/fonts/Poppins-Regular.ttf'));
+        await tester.runAsync(() async {
+          await font.load();
+          for (final face in jsonDecode(await rootBundle.loadString('FontManifest.json'))) {
+            final loader = FontLoader(face['family']);
+            for (final f in face['fonts']) {
+              loader.addFont(rootBundle.load(f['asset']));
+            }
+            await loader.load();
+          }
+          for (final weight in ['Regular','Medium','SemiBold','Bold','ExtraBold','Black']) {
+            final loader = FontLoader('Poppins_$weight')..addFont(rootBundle.load('assets/fonts/Poppins-$weight.ttf'));
+            await loader.load();
+          }
+        });
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            theme: const bool.fromEnvironment('LIGHT') ? BkoTheme.lightTheme : BkoTheme.darkTheme,
+            routerConfig: router,
+            builder: (context, child) =>
+                RepaintBoundary(key: captureKey, child: VideoPlayerHost(child: child ?? const SizedBox.shrink())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Ouvrir la fiche épisode
+      router.push('/podcasts/show-video/episodes/ep-video-1');
+      await tester.pumpAndSettle();
+      expect(find.text('Débat Vidéo du Soir'), findsOneWidget);
+      expect(find.text('Vidéo'), findsOneWidget);
+
+        await tester.runAsync(() async {
+          final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(captureKey));
+          final image = await boundary.toImage(pixelRatio: 2);
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+          const theme = bool.fromEnvironment('LIGHT') ? 'clair' : 'sombre';
+          final file = File('docs/captures/episode-$theme.png');
+          await file.parent.create(recursive: true);
+          await file.writeAsBytes(bytes!.buffer.asUint8List());
+          image.dispose();
+        });
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}

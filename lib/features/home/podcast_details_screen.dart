@@ -30,6 +30,7 @@ import '../player/widgets/bko_play_button.dart';
 import '../library/library_screen.dart';
 import 'widgets/episode_actions_sheet.dart';
 import 'widgets/episode_list_item.dart';
+import '../clips/widgets/podcast_clips_section.dart';
 
 class PodcastDetailsScreen extends ConsumerStatefulWidget {
   final String slug;
@@ -723,6 +724,8 @@ class _PodcastDetailsScreenState extends ConsumerState<PodcastDetailsScreen> {
               ),
 
             const SizedBox(height: 28),
+
+            PodcastClipsSection(podcastId: '${_podcast?['id'] ?? ''}'),
 
             // Episodes List Header
             Row(

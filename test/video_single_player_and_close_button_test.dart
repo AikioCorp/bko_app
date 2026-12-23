@@ -122,10 +122,10 @@ void main() {
       router.push('/podcasts/show-video/episodes/ep-video-1');
       await tester.pumpAndSettle();
       expect(find.text('Débat Vidéo du Soir'), findsOneWidget);
-      expect(find.text('REGARDER EN VIDÉO'), findsOneWidget);
+      expect(find.text('Vidéo'), findsOneWidget);
 
       // 2. Lancer la lecture vidéo depuis la fiche épisode
-      await tester.tap(find.text('REGARDER EN VIDÉO'));
+      await tester.tap(find.text('Vidéo'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 

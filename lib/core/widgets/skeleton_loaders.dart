@@ -36,7 +36,7 @@ class _BkoSkeletonBoxState extends State<BkoSkeletonBox>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
-    )..repeat(reverse: true);
+    );
 
     _opacityAnimation = Tween<double>(
       begin: 0.35,
@@ -45,6 +45,17 @@ class _BkoSkeletonBoxState extends State<BkoSkeletonBox>
       parent: _controller,
       curve: Curves.easeInOutSine,
     ));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+      _controller.value = 1;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
   }
 
   @override

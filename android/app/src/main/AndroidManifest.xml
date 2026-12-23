@@ -71,6 +71,7 @@
                 <data android:host="www.bamakopodcast.studio" />
                 <data android:pathPrefix="/podcasts" />
                 <data android:pathPrefix="/episodes" />
+                <data android:pathPrefix="/clips" />
                 <data android:pathPrefix="/explore" />
                 <data android:pathPrefix="/categories" />
                 <data android:pathPrefix="/app" />
