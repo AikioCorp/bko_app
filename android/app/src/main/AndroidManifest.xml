@@ -73,6 +73,7 @@
                 <data android:pathPrefix="/episodes" />
                 <data android:pathPrefix="/explore" />
                 <data android:pathPrefix="/categories" />
+                <data android:path="/clips" />
                 <data android:pathPrefix="/app" />
             </intent-filter>
         </activity>
